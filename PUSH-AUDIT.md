@@ -3,19 +3,19 @@ checks before I push.
 
 ## How to use this runbook
 
-This repository is not a service. It is one 1,179-line Bash
-script, the diskimage-builder elements it drives, and the
-workflow that runs them nightly on an ephemeral VM and publishes
-the result to a site that every guest and every CI runner in the
-fleet boots from. A defect here does not take a service down: it
-publishes an image under a name it does not match, which the
-fleet then boots for years, or it stops publishing and says
-nothing. Both of this repository's real outages were that second
-kind -- sixteen days of no images, and three images built from
-the wrong Debian release for two years -- and both stayed
-invisible because the path that should have reported them was
-the path that broke. The briefs below are written for that blast
-radius rather than for a product.
+This repository is not a service. It is one long Bash script
+(check 14 records how long), the diskimage-builder elements it
+drives, and the workflow that runs them nightly on an ephemeral
+VM and publishes the result to a site that every guest and every
+CI runner in the fleet boots from. A defect here does not take a
+service down: it publishes an image under a name it does not
+match, which the fleet then boots for years, or it stops
+publishing and says nothing. Both of this repository's real
+outages were that second kind -- sixteen days of no images, and
+three images built from the wrong Debian release for two years --
+and both stayed invisible because the path that should have
+reported them was the path that broke. The briefs below are
+written for that blast radius rather than for a product.
 
 The audit splits into two waves:
 
@@ -132,11 +132,11 @@ git fetch origin
 # The range, and how much is in it. Record all three lines in the
 # report: they are wave 1's equivalent of the totals every wave 2
 # report has to state. An unset or mistyped range is an empty
-# diff, and an empty diff makes checks 5, 8, 11, 12 and 15 to 18
-# print nothing -- which is also what each of them prints when it
-# passes. Zero files or no shortstat line means the range is
-# wrong, not that the change is clean: fix the range and start
-# again.
+# diff, and an empty diff makes every check that reads the diff
+# rather than the tip print nothing -- which is also what each of
+# them prints when it passes. Zero files or no shortstat line
+# means the range is wrong, not that the change is clean: fix the
+# range and start again.
 echo "AUDIT_RANGE=${AUDIT_RANGE:-origin/develop...HEAD}"
 git diff --shortstat "${AUDIT_RANGE:-origin/develop...HEAD}"
 git diff --name-only "${AUDIT_RANGE:-origin/develop...HEAD}" | wc -l
@@ -166,7 +166,9 @@ PYTHON="${AUDIT_VENV}/venv/bin/python3"
 # actionlint over .github/workflows/, the pinned shellcheck over
 # build.sh and tools/, skillsaw over the agent context, the
 # whitespace hooks and check-yaml. It is the same command there,
-# so a failure here is a failure there.
+# so a failure here is a failure there. The whitespace hooks
+# rewrite files in place: run it on a committed tree, and treat
+# anything it modifies as a finding to commit before going on.
 pre-commit run --all-files
 
 # 2. The unit suites, with their counts on screen. pre-commit
@@ -177,8 +179,13 @@ pre-commit run --all-files
 # it tests out of the shipped file at run time, so that it tests
 # what actually ships, and a suite whose extraction stops
 # matching tests nothing. A count that falls without a suite
-# being deleted is that.
-tools/run-tests.sh
+# being deleted is that. The runner prints each suite's count
+# and no total, and the last count on screen is one suite's, so
+# the awk sums them. The pipe hides the runner's exit status:
+# "All suites passed." above the total is what says it passed.
+tools/run-tests.sh | tee /dev/stderr | \
+    awk '/ passed, [0-9]+ failed\.?$/ { p += $1; f += $3; n++ }
+        END { print n " suites: " p " passed, " f " failed" }'
 ```
 
 ### 3 to 5: the shell itself
@@ -218,10 +225,10 @@ git diff --name-only -z --diff-filter=d \
         fi
     done
 
-# 5. A new "# shellcheck disable" and the line above it. Both
-# disables in build.sh today carry a one-line reason on the
-# preceding line, and that is the convention: a suppression with
-# no reason is a blanket disable in disguise, and the reason is
+# 5. A new "# shellcheck disable" and the line above it. The
+# reason goes on the preceding line, as build.sh's two do, or
+# after the directive, as tools/'s do; a suppression with
+# neither is a blanket disable in disguise, and the reason is
 # what a later reader needs in order to tell a deliberate
 # word-split from a quoting bug. -U1 is what makes the preceding
 # line available to read.
@@ -262,6 +269,8 @@ one block does not show the others.
 # since the previous one is reported as UNPAIRED rather than
 # borrowing the previous block's label, which would print a
 # plausible row and test the invariant against the wrong version.
+# A line naming two extras elements is reported as MULTIPLE, for
+# the same reason: the row would show only the first.
 check6() {
     awk '
         /^ *output="\/srv\/sf-images\/output\// {
@@ -279,6 +288,10 @@ check6() {
             release = $3
             extras = "none"
             if (match($0, /[a-z0-9-]+-extras/)) extras = substr($0, RSTART, RLENGTH)
+            if (gsub(/[a-z0-9-]+-extras/, "&") > 1) {
+                printf "MULTIPLE: build call at line %d names more than one extras element\n", FNR
+                bad = 1
+            }
             version = label
             sub(/^[^:]*:?/, "", version)
             printf "%-22s %-10s %-18s %s\n", label, release, extras, version
@@ -304,9 +317,10 @@ check6() {
 }
 check6 build.sh
 
-# The control: the historical defect, and a build call with no
-# output= of its own. It must print one MISMATCH for bullseye and
-# one UNPAIRED; a clean verdict here means the awk has stopped
+# The control: the historical defect, a build call with no
+# output= of its own, and one naming two extras elements. It
+# must print one MISMATCH for bullseye, one UNPAIRED and one
+# MULTIPLE; a clean verdict here means the awk has stopped
 # matching build.sh's shape, and its clean verdict above means
 # nothing.
 printf '%s\n' \
@@ -314,7 +328,9 @@ printf '%s\n' \
     '    build "${output}" bullseye 3 "utilities debian-old-extras debian"' \
     '    output="/srv/sf-images/output/debian:12/debian-12.qcow2"' \
     '    build "${output}" bullseye 3 "utilities debian-12-extras debian"' \
-    '    build "${output}" bookworm 3 "utilities debian-12-extras debian"' | \
+    '    build "${output}" bookworm 3 "utilities debian-12-extras debian"' \
+    '    output="/srv/sf-images/output/debian:13/debian-13.qcow2"' \
+    '    build "${output}" trixie 3 "debian-12-extras debian-13-extras debian"' | \
     check6 -
 ```
 
@@ -426,10 +442,11 @@ rm -rf "${control:?}"
 # publish target a publishing run refuses, and with no Loki URL
 # the run ships nothing and says so once. The first three
 # commands list what build.sh needs from the environment and the
-# fourth every sudo invocation in the repository outside the
-# plans; compare them by hand. A --no-push build legitimately
-# needs none of them. This file is excluded because a runbook
-# describing the check is not an invocation of it.
+# fourth every sudo invocation in any text file outside the plans,
+# the extensionless element hooks included; compare by hand. A
+# --no-push build legitimately needs none of them. This file is
+# excluded because a runbook describing the check is not an
+# invocation of it.
 #
 # The first is the naming convention: SF_IMAGES_*, plus RSYNC_RSH,
 # which build.sh never reads -- rsync does -- so only a name can
@@ -448,8 +465,7 @@ comm -23 \
     <(grep -oE '(^|[^A-Za-z0-9_])[A-Z_][A-Z0-9_]*=' build.sh | \
         grep -oE '[A-Z_][A-Z0-9_]*' | sort -u)
 grep -nE '(^|[^A-Za-z0-9_])([A-Z_][A-Z0-9_]*)="?\$\{?\2([^A-Za-z0-9_]|$)' build.sh
-grep -rn --include='*.sh' --include='*.yml' --include='*.md' \
-    --exclude-dir=plans --exclude=PUSH-AUDIT.md \
+grep -rnI --exclude-dir=.git --exclude-dir=plans --exclude=PUSH-AUDIT.md \
     -E '(^|[^a-z])sudo ' .
 
 # Added sudo lines that preserve nothing, which is the shape to
@@ -622,7 +638,9 @@ docker run --rm \
 # not grow without a reviewed edit to a baseline. build.sh is
 # already 1,179, so any growth in it is raisable however small
 # the branch's own addition -- which is the point, because
-# per-diff review is how slow growth gets past. wc measures each
+# per-diff review is how slow growth gets past. Markdown counts,
+# this file included; the plans do not, being records rather
+# than something a change keeps re-reading. wc measures each
 # touched file whole, not the branch's hunks. This repository has
 # not adopted the size ratchet that would check this on every
 # commit, so the auditor applies the rule by hand and 2a judges
@@ -632,7 +650,8 @@ docker run --rm \
 # argument list produces several.
 git diff --name-only -z --diff-filter=d \
     "${AUDIT_RANGE:-origin/develop...HEAD}" \
-    -- 'build.sh' 'tools/*.sh' 'elements/*' '*.yaml' '*.yml' | \
+    -- 'build.sh' 'tools/*.sh' 'elements/*' '*.yaml' '*.yml' \
+    '*.md' ':(exclude)docs/plans' | \
     xargs -0r wc -l | sort -rn | awk '$1 > 800 && $2 != "total"'
 
 # 15. Added shell lines over 120 characters. Expect hits: the
@@ -681,9 +700,10 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- 'build.sh' | \
 
 Exit condition: wave 1 passes when the range totals recorded in
 the setup are non-zero and match the range being audited,
-`pre-commit` and `tools/run-tests.sh` are clean, checks 3, 4, 6,
-7, 9 and 10 report what they report today, the controls in checks
-6, 7 and 13 report the defect they plant, and every grep has
+`pre-commit` is clean, `tools/run-tests.sh` passes with a total
+of 190 or an explained fall, checks 3, 4, 6, 7, 9 and 10 report
+what they report today, the controls in checks 6, 7 and 13
+report the defect they plant, and every grep has
 either no hits or hits the management session has looked at and
 accepted. Without the totals, an empty grep cannot be told from a
 grep that read nothing. The greps report; they do not block.
@@ -853,14 +873,14 @@ copy lives in shakenfist/development at
   earns its length.
 <!-- shared-block-end -->
 
-On `source-file-size` in this repository: `build.sh` is 1,179
-lines, inside the range where growth is itself worth raising, and
-there is no size ratchet here to check it on commit, so you are
-the ratchet. Say what the diff does to that number and whether a
-seam exists that a split would follow. The honest answer today is
-that the obvious seam -- the dispatch table at the end -- is the
-part that least wants moving, because the suites extract it from
-this file by its first and last lines.
+On `source-file-size` in this repository: `build.sh`, at the
+length check 14 prints, is in the range where growth is raisable,
+and there is no size ratchet here to check it on commit, so you
+are the ratchet. Say what the diff does to that number and
+whether a seam exists that a split would follow. The honest
+answer today is that the obvious seam -- the dispatch table at
+the end -- is the part that least wants moving, because the
+suites extract it from this file by its first and last lines.
 
 <!-- shared-block: plan-references-in-code v1 -->
 Plan references in code (shared block; do not edit -- the

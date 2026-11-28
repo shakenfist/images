@@ -1476,13 +1476,14 @@ guard. The `v8.16.0` image runs as uid 1000 (`gitleaks`), and its
 global git config sets `safe.directory=*`. Run as written over this
 worktree, it scanned 156 commits.
 
-The runbook grew from 1,282 lines to 1,405 in this round, against the
-~700 that 6a's brief expected and the siblings' 690 to 820. The
-round's growth is the controls and the comments saying what each
-check skips and why. The original excess is mostly wave 2's briefs
-and the ten embedded blocks, which are 270 lines on their own.
-That is recorded here rather than cut, because the comments are what
-tell a later reader which of a check's blind spots were chosen.
+The runbook grew from 1,282 lines to 1,405 in this round (to 1,492 in
+the second and 1,512 in the third, where its size is argued), against
+the ~700 that 6a's brief expected and the siblings' 690 to 820. The
+round's growth is the controls and the comments saying what each check
+skips and why. The original excess is mostly wave 2's briefs and the
+ten embedded blocks, which are 270 lines on their own. That is
+recorded here rather than cut, because the comments are what tell a
+later reader which of a check's blind spots were chosen.
 
 **Wave 1, run as written over `AUDIT_RANGE=4151831^1..4151831`** (Phase
 5's landing), in a clean shell with the round's fixes applied. This
@@ -1559,6 +1560,57 @@ eight that pass against both are the cases where both versions
 should agree: the host-shaped names that must still be reported, a
 clean trigger set, a missing hook rev, and the container scan, which
 still read 157 commits with read-only mounts.
+
+**2026-11-29 (AEDT), the third review round on PR E** raised three
+`fix`, three `document` and seven `consider` items, down from four
+`fix`. All six `fix` and `document` items were taken:
+
+* Check 8's sudo inventory reads every text file outside `.git`, the
+  plans and the runbook, rather than three extensions, so the
+  extensionless element hooks and `*.yaml` are in it. It still prints
+  the same nine lines today: no hook calls `sudo`.
+* Check 2 sums the suites' counts and prints the total, because the
+  runner prints none and the last count on screen is one suite's --
+  the misreading this plan already records once. The exit condition
+  asks for 190 or an explained fall.
+* Check 14 measures touched Markdown outside `docs/plans`, so the
+  runbook is measured by its own check. Check 5 accepts a reason
+  after the directive, which is `tools/`'s form, as well as on the
+  line above. The empty-range comment names the class of check
+  rather than a partial list.
+
+Three `consider` items were taken: check 6 reports a dispatch line
+naming two extras elements as `MULTIPLE`, with a case in its control;
+check 1 warns that the whitespace hooks rewrite files; and `build.sh`'s
+length is stated in check 14 only, the preamble and 2a pointing at
+it. Declined: promoting the wave-1 regression test from future work
+to a phase (a planning decision, recorded below); positive controls
+for checks 8, 12 and 18 (that test is their home, and inline they
+grow a file already past its size threshold); a wave-1 check for
+removed and renamed interfaces (a new check, not a defect); and
+reading the element hooks in check 7 (its awk is calibrated on
+`build.sh`'s shapes, and widening it is a new check's worth of
+controls).
+
+**`PUSH-AUDIT.md` is 1,512 lines and stays whole.** That crosses the
+1,500 that its own `source-file-size` block says needs a stated
+reason, and this is the reason. Wave 2's briefs and the ten embedded
+blocks are about 270 lines, and the blocks have to be in this file
+for the fleet criterion to read them. The rest is wave 1, whose
+comments say which blind spots each check chose; the block itself
+forbids reducing length by deleting those. The seam a split would
+follow is wave 1's commands, which belong in an executable script
+-- the regression test under future work extracts them anyway --
+and moving them is a `tools/` change this phase does not make. Until
+then check 14 reports this file on any change that touches it, which
+is the by-hand ratchet the block asks for.
+
+The round's changes were proved the same way as the last: fifteen
+cases run the shipped commands over planted input -- an extensionless
+hook and a `.yaml` file calling `sudo`, two suites' output in both
+line forms, a dispatch line naming two extras elements, long Markdown
+in and out of `docs/plans` -- and eight of them fail against the
+second-round file. The second round's twenty cases still pass.
 
 ### Phase 7. Push audit
 
@@ -1741,13 +1793,14 @@ into it.
 * **A regression test for `PUSH-AUDIT.md`'s wave-1 commands.** They
   are fenced Markdown, so pre-commit, shellcheck and
   `tools/run-tests.sh` never run them. Phase 6's R3 mitigation is a
-  manual run, and its first review round found six of eighteen checks
-  reporting clean on input they should have flagged. The shape is the
+  manual run, and its first two review rounds found ten of eighteen
+  checks reporting clean on input they should have flagged. The shape is the
   one the existing suites already use: a `tools/test-push-audit.sh`
   that extracts each fenced wave-1 block from the shipped file and
   runs it over a fixture repository planting the defect that check
   exists for. Phase 6 stopped short of it because it does not touch
-  `tools/`.
+  `tools/`. Moving the commands into that script would also be the
+  seam that brings `PUSH-AUDIT.md` back under 1,500 lines.
 
 ### Bugs fixed during this work
 

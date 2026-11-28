@@ -1395,6 +1395,34 @@ there; and D7, that 6d comments on shakenfist/development#232 and does
 not also propose widening `REPO_OVERRIDES['images']`, which stays that
 repository's decision.
 
+**The runbook's own secret scan found the runbook, 2026-11-28.**
+Reproducing 6a's wave-1 check 13 after 6a, 6b and 6c had been
+committed reported one leak: `PUSH-AUDIT.md` itself, at the positive
+control, which wrote a literal `AKIA` followed by sixteen characters
+into a file in order to prove the scanner was not a no-op. 6a's own
+run of the same check had been clean because the file was not
+committed yet, so the check only became wrong at the moment the work
+landed -- and `gitleaks.yml` runs on every push, so the pull request
+would have failed its own secret scan, in a repository that also has
+secret-scanning push protection enabled.
+
+The control now assembles the key from two halves in the `printf`,
+with a comment saying why, so the file that gets scanned still holds
+a real detectable key while this repository's does not. Verified both
+ways: the assembled control still reports one leak, and the rule no
+longer matches anything in `PUSH-AUDIT.md`. Because the literal was
+in 6a's commit and the scan reads history reachable from `HEAD`, the
+four commits were rebuilt on `origin/develop` with the fix folded
+into 6a's rather than added on top; the tree is otherwise identical
+to what was reviewed, and the history now scans clean at 155 commits.
+
+It is worth recording as more than housekeeping. The defect is the
+class the runbook exists to catch -- a check that reports clean for a
+reason unrelated to the thing it checks -- and it was found by the
+rule that every wave-1 command is run and its output read, including
+the ones expected to find nothing. A check nobody had watched succeed
+would have shipped it.
+
 **6a corrected two claims this plan made.** Both are fixed above where
 they were written, rather than only here: the test suite's size, and
 which files Phase 5's landing touched. The first is the more useful

@@ -1,0 +1,1022 @@
+Thanks for your work on this. I appreciate it. Some final
+checks before I push.
+
+## How to use this runbook
+
+This repository is not a service. It is one 1,179-line Bash
+script, the diskimage-builder elements it drives, and the
+workflow that runs them nightly on an ephemeral VM and publishes
+the result to a site that every guest and every CI runner in the
+fleet boots from. A defect here does not take a service down: it
+publishes an image under a name it does not match, which the
+fleet then boots for years, or it stops publishing and says
+nothing. Both of this repository's real outages were that second
+kind -- sixteen days of no images, and three images built from
+the wrong Debian release for two years -- and both stayed
+invisible because the path that should have reported them was
+the path that broke. The briefs below are written for that blast
+radius rather than for a product.
+
+The audit splits into two waves:
+
+**Wave 1 -- mechanical.** Lint, the unit suites, and the
+grep-level checks on the diff. Always run wave 1 first; wave 2
+is only worth spending on if wave 1 passes.
+
+**Wave 2 -- judgment.** Four independent sub-agents that read
+code and apply judgment. They are independent of each other and
+can be spawned in parallel.
+
+The management session reviews all findings, fixes or declines
+each one in writing, and confirms the push.
+
+### The audit range
+
+Every diff command below reads a range held in one variable,
+`AUDIT_RANGE`. Run `git fetch origin` before anything else:
+`origin/develop` is itself a cached ref that only advances on
+fetch, so a clone left alone for a while would otherwise widen
+the audit silently, even under the rules here.
+
+The default, for work not yet merged, is `origin/develop...HEAD`.
+Every command is written
+`git diff "${AUDIT_RANGE:-origin/develop...HEAD}"`, with the
+default inside the shell expansion rather than left for the
+reader to export: an unset bare `$AUDIT_RANGE` diffs the working
+tree instead, which is empty on a clean checkout, and every check
+then passes over nothing.
+
+Work that has already landed sets `AUDIT_RANGE` explicitly:
+
+* a phase that landed as one merge commit sets
+  `AUDIT_RANGE=<sha>^1..<sha>`, whose diff against the first
+  parent is the whole of what that pull request put on
+  `develop`;
+* a plan whose phases landed as several merges runs every
+  command once per merge, rather than trying to span them;
+* a phase that landed directly, with no merge commit, sets
+  `AUDIT_RANGE=<first>^..<last>` -- **with the caret**. The
+  bare `first..last` is the label the record carries, but
+  `A..B` excludes `A`, so the diff that actually covers that
+  label is one commit wider than the label reads. Drop the
+  caret and the first commit of the phase falls silently out of
+  the audit, which is where a version bump or a one-line
+  configuration change tends to live.
+
+Two rules about writing these commands, both of which have
+already cost somebody a clean-looking audit:
+
+**Every flag goes before `--`, never after it.** Everything
+after `--` is a pathspec. A `--name-only` written past the
+pathspec is not a flag at all: git reads it as one more path,
+finds no file of that name, and prints the whole patch where a
+file list was intended. This is a live defect in a sibling
+runbook (shakenfist/development#309), where it printed 278 lines
+of patch and read as a check that had run. Check every command
+you add against this rule.
+
+**The default branch here is `develop`.** Not `main`, and not
+the `master` this repository used to have, which is gone from
+the remote entirely -- an unpruned clone still answers to it,
+ten commits behind, which reads as a repository several pull
+requests less far along than it is. No command in this file may
+name it.
+
+One consequence matters for wave 2, because it is silent. A
+sub-agent runs in its own shell and inherits nothing, so a brief
+handed over with the expansion still in it expands to the
+default -- which against already-landed work is the empty diff
+these rules exist to prevent, and an empty diff reads as a clean
+review. So the management session substitutes the concrete range
+into each wave 2 brief rather than passing the expansion, tells
+each agent which range it is reading, and requires every report
+to state the insertion and deletion totals it measured. A report
+whose totals do not match the range is run again rather than
+triaged: it is the one check on this that does not depend on the
+agent noticing its own mistake.
+
+## Wave 1: Mechanical checks
+
+**Every command below is run, and its output reported, including
+the ones that find nothing.** A check whose silence was never
+observed is not a check -- it is a command nobody has seen work.
+Several of these are expected to print nothing today, and that
+is the result they are reporting.
+
+First, the setup the checks below depend on:
+
+```
+# origin/develop is a cached ref: without this a stale clone
+# widens the audit silently, even under the range rules above.
+git fetch origin
+
+# The pinned shellcheck, in a venv of its own.
+# .pre-commit-config.yaml runs shellcheck-py 0.11.0.1, and a
+# different version finds a different set of things, so the audit
+# uses the version the hook uses. The two commands below keep the
+# path.
+SHELLCHECK_VENV="$(mktemp -d)/shellcheck"
+python3 -m venv "${SHELLCHECK_VENV}"
+"${SHELLCHECK_VENV}/bin/pip" install --quiet shellcheck-py==0.11.0.1
+SHELLCHECK="${SHELLCHECK_VENV}/bin/shellcheck"
+```
+
+### 1 and 2: lint and the suites
+
+```
+# 1. Everything ci.yml's lint job runs on every pull request:
+# actionlint over .github/workflows/, the pinned shellcheck over
+# build.sh and tools/, skillsaw over the agent context, the
+# whitespace hooks and check-yaml. It is the same command there,
+# so a failure here is a failure there.
+pre-commit run --all-files
+
+# 2. The unit suites, with their counts on screen. pre-commit
+# does not run them -- ci.yml runs them as a separate job -- so a
+# clean pre-commit says nothing about them. Ten suites and 190
+# checks pass today. Read the counts rather than the exit status:
+# every suite extracts the region of build.sh or of the element
+# it tests out of the shipped file at run time, so that it tests
+# what actually ships, and a suite whose extraction stops
+# matching tests nothing. A count that falls without a suite
+# being deleted is that.
+tools/run-tests.sh
+```
+
+### 3 to 5: the shell itself
+
+```
+# 3. build.sh under the pinned shellcheck. It reports zero
+# findings today, so any finding at all is the change's.
+"${SHELLCHECK}" -x build.sh
+
+# Then the touched tools/ scripts at default severity. Scoped to
+# what the diff touched because the whole directory is already
+# clean under the hook, and a finding on an untouched file is
+# backlog rather than a finding against this change.
+git diff --name-only -z --diff-filter=d \
+    "${AUDIT_RANGE:-origin/develop...HEAD}" -- 'tools/*.sh' | \
+    xargs -0r "${SHELLCHECK}" -x
+
+# 4. Syntax of every touched shell file. This is the only
+# syntax gate the element hooks get: the pre-commit shellcheck
+# deliberately excludes elements/, because those files are
+# diskimage-builder element data with their own conventions, and
+# all eleven of them are #!/bin/bash scripts that run as root
+# inside a chroot. A typo in one is otherwise found by the
+# nightly.
+git diff --name-only -z --diff-filter=d \
+    "${AUDIT_RANGE:-origin/develop...HEAD}" \
+    -- 'build.sh' 'tools/*.sh' 'elements/*' | \
+    xargs -0r -n1 bash -n
+
+# 5. A new "# shellcheck disable" and the line above it. Both
+# disables in build.sh today carry a one-line reason on the
+# preceding line, and that is the convention: a suppression with
+# no reason is a blanket disable in disguise, and the reason is
+# what a later reader needs in order to tell a deliberate
+# word-split from a quoting bug. -U1 is what makes the preceding
+# line available to read.
+git diff -U1 "${AUDIT_RANGE:-origin/develop...HEAD}" \
+    -- 'build.sh' 'tools/*.sh' 'elements/*' | \
+    awk '/^\+.*# shellcheck disable/ { print prev; print; print "--" } { prev = $0 }'
+```
+
+### 6: a release paired with the wrong element
+
+This is the defect that published three images built from
+bullseye while naming them Debian 12, for two years, and nothing
+noticed because `DIB_RELEASE`, the element list and the image all
+agreed with each other -- the only thing they disagreed with was
+the name on the tin.
+
+Each dispatch block at the end of `build.sh` sets an output path
+under `/srv/sf-images/output/<label>/` and then calls
+`build "${output}" <release> <python> "<elements>" [agent]`.
+Three things in that pair of lines have to agree: the version in
+the **label**, the **release** codename passed as the second
+argument, and the **extras element** named in the element list.
+The check below prints all three for every block and then
+asserts the one invariant that holds without a hardcoded table:
+a release codename always pairs with exactly one label version
+and one extras element. The historical defect breaks it twice
+over -- `bullseye` would appear both with version 11 and
+`debian-old-extras` and with version 12 and `debian-12-extras`.
+
+It reads `build.sh` whole rather than the diff, because the
+property is a relation between blocks and a diff that touches
+one block does not show the others.
+
+```
+# 6. Label version, release codename and extras element for
+# every dispatch block, and any codename that pairs with more
+# than one of either.
+awk '
+    /^ *output="\/srv\/sf-images\/output\// {
+        label = $0
+        sub(/^ *output="\/srv\/sf-images\/output\//, "", label)
+        sub(/\/.*/, "", label)
+        next
+    }
+    /^ *build "\$\{output\}"/ {
+        release = $3
+        extras = "none"
+        if (match($0, /[a-z0-9-]+-extras/)) extras = substr($0, RSTART, RLENGTH)
+        version = label
+        sub(/^[^:]*:?/, "", version)
+        printf "%-22s %-10s %-18s %s\n", label, release, extras, version
+        seen[release "|" version "|" extras] = 1
+    }
+    END {
+        print ""
+        for (k in seen) {
+            split(k, f, "|")
+            if (!(f[1] in pairs)) { pairs[f[1]] = f[2] "/" f[3]; n[f[1]] = 1 }
+            else if (pairs[f[1]] != f[2] "/" f[3]) n[f[1]]++
+        }
+        bad = 0
+        for (r in n)
+            if (n[r] > 1) {
+                print "MISMATCH: release " r " pairs with more than one version/extras combination"
+                bad = 1
+            }
+        if (!bad)
+            print "Every release pairs with exactly one label version and one extras element."
+    }
+' build.sh
+```
+
+Read the printed table as well as the verdict. The invariant
+cannot catch a block that is the only one of its release -- a new
+distro added wrong is wrong consistently -- so for anything the
+diff adds or changes, check the codename against the version by
+hand. `verify-release` catches it at build time by comparing the
+built image's `os-release` against the label, which is the other
+half of this control; this is the half that catches it before a
+build runs.
+
+### 7 and 8: values that do not survive to where they are read
+
+```
+# 7. A top-level assignment whose value interpolates a variable
+# that is assigned further down the file. The value is empty at
+# that point and nothing says so, which is how an exported Loki
+# URL came to be built from a variable set thirty lines later
+# (#8, #22). Only the top level is read: inside a function the
+# order of the lines is not the order of execution, so a function
+# reading a variable its caller sets per call is correct and
+# would be a false positive. trap bodies are skipped for the same
+# reason. Shipped scripts only -- a test fixture's heredoc is not
+# this defect.
+for f in build.sh $(git diff --name-only --diff-filter=d \
+        "${AUDIT_RANGE:-origin/develop...HEAD}" \
+        -- 'tools/*.sh' ':(exclude)tools/test-*.sh'); do
+    awk -v F="${f}" '
+        /^[ \t]/ || /^[ \t]*trap / { next }
+        {
+            s = $0
+            while (match(s, /\$\{?[A-Za-z_][A-Za-z0-9_]*/)) {
+                n = substr(s, RSTART, RLENGTH); gsub(/[$\{]/, "", n)
+                if (!(n in ref)) ref[n] = FNR
+                s = substr(s, RSTART + RLENGTH)
+            }
+            s = $0
+            while (match(s, /[A-Za-z_][A-Za-z0-9_]*=/)) {
+                n = substr(s, RSTART, RLENGTH - 1)
+                if (!(n in asgn)) asgn[n] = FNR
+                s = substr(s, RSTART + RLENGTH)
+            }
+        }
+        END {
+            for (n in asgn)
+                if ((n in ref) && ref[n] < asgn[n])
+                    printf "%s: %s is used at line %d and first assigned at line %d\n", \
+                        F, n, ref[n], asgn[n]
+        }
+    ' "${f}"
+done
+
+# 8. A sudo invocation that assumes an environment variable
+# survives into it. sudo resets the environment, so every
+# variable build.sh reads has to be named in --preserve-env or
+# it is simply absent, and absent is not an error: with no
+# publish target a publishing run refuses, and with no Loki URL
+# the run ships nothing and says so once. The first command lists
+# every variable build.sh reads from the environment and the
+# second every sudo invocation in the repository outside the
+# plans; compare them by hand. A --no-push build legitimately
+# needs none of them. This file is excluded because a runbook
+# describing the check is not an invocation of it.
+grep -oE 'SF_IMAGES_[A-Z_]+|RSYNC_RSH' build.sh | sort -u
+grep -rn --include='*.sh' --include='*.yml' --include='*.md' \
+    --exclude-dir=plans --exclude=PUSH-AUDIT.md \
+    -E '(^|[^a-z])sudo ' .
+
+# Added sudo lines that preserve nothing, which is the shape to
+# look at first.
+git diff "${AUDIT_RANGE:-origin/develop...HEAD}" | \
+    grep -nE '^\+.*[^a-z]sudo ' | grep -v -- '--preserve-env'
+```
+
+### 9 to 13: the workflow and the secrets
+
+```
+# 9. A trigger added to image-build.yml. That file's header
+# forbids push, pull_request, pull_request_target and schedule,
+# now or later, and the reason is in the header: the job runs
+# build.sh as root on a self-hosted VM whose runner holds a key
+# reaching every node in the CI mesh, so code a fork can get onto
+# one reaches the whole mesh. It is dispatch-only, which means
+# only someone with write access can start it. The second command
+# is the one to believe: the whole file, not just the diff,
+# because a trigger that was already there is just as wrong.
+grep -nE '^[[:space:]]*(push|pull_request|pull_request_target|schedule):' \
+    .github/workflows/image-build.yml
+git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
+    -- '.github/workflows/image-build.yml' | \
+    grep -nE '^\+[[:space:]]*(push|pull_request|pull_request_target|schedule):'
+
+# 10. Which job in image-build.yml is granted issues:. The
+# answer today is one job, report-build-failures, which runs on a
+# hosted runner, runs no build code and needs only the automatic
+# token. The build job runs untrusted upstream code -- dib pulled
+# from master nightly, plus distro packages -- as root, and an
+# issue-writing token must not be reachable from it. The workflow
+# grants contents: read at the top level and that job overrides
+# it, so a grant that moves up to the top level reaches the build
+# job too.
+awk '/^  [a-z][a-z0-9_-]*:/ { job = $1 }
+     /^[[:space:]]+issues:/ { printf "%s line %d: job %s %s\n", FILENAME, FNR, job, $0 }' \
+    .github/workflows/image-build.yml
+git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- '.github/workflows/*.yml' | \
+    grep -nE '^\+[[:space:]]*(issues|contents|actions|pull-requests|packages|id-token):'
+
+# 11. set -x, or an echo of a secret, anywhere near the
+# publishing credentials. tools/publish-credentials.sh writes a
+# private key and a pinned host key into the job's temporary
+# directory and hands the next steps RSYNC_RSH and the rsync
+# destination through GITHUB_ENV; none of it is ever an argument,
+# because arguments show in a process listing. Under set -x the
+# shell echoes the expanded value of every one of those, into a
+# log. build.sh does use set -x around disk-image-create, which
+# is why this is scoped to the credential path rather than
+# written as a ban. The first command prints two comments today
+# and no code: both say this must not happen, which is the
+# answer, and a third hit that is not a comment is the finding.
+grep -nE 'set [-+]x' tools/publish-credentials.sh \
+    .github/workflows/image-build.yml
+git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
+    -- 'tools/publish-credentials.sh' '.github/workflows/image-build.yml' | \
+    grep -nE '^\+.*(set [-+]x|echo[^|]*(KEY|KNOWN_HOSTS|PUBLISH_TARGET|SSH_KEY)|cat .*(KEY|known_hosts))'
+
+# 12. A private hostname or IP address entering the diff. This
+# repository is public and the deployment that consumes it is
+# not, which is why the publish target and the Loki settings are
+# read from the environment with no defaults. #15 was exactly
+# this: the homelab deployment host, named in the README. Extend
+# the second pattern with the names your own deployment uses --
+# it cannot be complete, because a private name looks like any
+# other string. This file is excluded from both because the
+# second pattern names examples and would otherwise match
+# itself; gitleaks below still reads it.
+git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- ':(exclude)PUSH-AUDIT.md' | \
+    grep -nE '^\+.*(^|[^0-9.])(10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3})'
+git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- ':(exclude)PUSH-AUDIT.md' | \
+    grep -niE '^\+.*([a-z0-9-]+\.(home|lan|internal|local|localdomain)\b|\bstillhq\.com\b|\bsfyow\b|\bsfcbr\b)'
+
+# 13. gitleaks over the history reachable from HEAD, which is
+# what the secret-scanning workflow runs. --log-opts=HEAD scopes
+# it to this branch and its history; without it gitleaks scans
+# every ref and misattributes what it finds. It needs the whole
+# history: a shallow clone scans the commits it happens to have
+# and reports cleanly on the rest. Run the second command too --
+# a scan of a directory holding a known test key. "no leaks
+# found" and "the binary did nothing" look identical, and that
+# control is what tells them apart. The control key is assembled
+# from two halves rather than written out: a literal AKIA followed
+# by sixteen characters is what the rule matches, so spelling it in
+# this file would make this repository's own secret scan report a
+# leak on the runbook that describes the scan -- and gitleaks.yml
+# runs on every push. The shell joins the halves, so the file that
+# gets scanned still holds a real detectable key.
+gitleaks detect --source . --log-opts=HEAD --redact --verbose --no-banner
+
+control="$(mktemp -d)"
+printf 'aws_access_key_id = %s%s\n' 'AKIA' 'IOSFODNN7EXAMPLE' \
+    > "${control}/control.txt"
+gitleaks detect --no-git --source "${control}" --redact --no-banner
+rm -rf "${control}"
+```
+
+Where the host has no `gitleaks` -- it is packaged from Debian 13
+onward, and the workflow installs it with apt -- the pinned
+upstream container does the same job. A git worktree's `.git` is
+a file pointing at the main clone, so the common git directory
+has to be mounted as well or the scan sees no history at all:
+
+```
+docker run --rm \
+    -v "$(git rev-parse --path-format=absolute --git-common-dir):$(git rev-parse --path-format=absolute --git-common-dir)" \
+    -v "$(pwd):$(pwd)" -w "$(pwd)" \
+    zricethezav/gitleaks:v8.16.0 \
+    detect --source . --log-opts=HEAD --redact --verbose --no-banner
+```
+
+### 14 to 18: size, hygiene, and what to report but not judge
+
+```
+# 14. Touched files long enough for the size question to be
+# worth asking: 800 lines to ask it, 1,500 past which a file may
+# not grow without a reviewed edit to a baseline. build.sh is
+# already 1,179, so any growth in it is raisable however small
+# the branch's own addition -- which is the point, because
+# per-diff review is how slow growth gets past. wc measures each
+# touched file whole, not the branch's hunks. This repository has
+# not adopted the size ratchet that would check this on every
+# commit, so the auditor applies the rule by hand and 2a judges
+# what this prints. -z/-0 because a path with a space in it would
+# otherwise split; --diff-filter=d keeps a deleted path out of
+# wc's argv; the awk drops wc's own total line, of which a long
+# argument list produces several.
+git diff --name-only -z --diff-filter=d \
+    "${AUDIT_RANGE:-origin/develop...HEAD}" \
+    -- 'build.sh' 'tools/*.sh' 'elements/*' '*.yaml' '*.yml' | \
+    xargs -0r wc -l | sort -rn | awk '$1 > 800 && $2 != "total"'
+
+# 15. Added shell lines over 120 characters. Expect hits: the
+# dispatch table and the default image list are deliberately long
+# single lines, and a diff that touches a dispatch block reports
+# one per block. That is the useful part -- a hit here is where
+# check 6 and check 15 look at the same line -- so read what the
+# long line is rather than counting them. A new long line that is
+# not one of those should wrap.
+git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
+    -- 'build.sh' 'tools/*.sh' 'elements/*' | \
+    grep -nE '^\+[^+].{120,}'
+
+# 16. TODO / FIXME / HACK / XXX, and any new suppression of any
+# kind -- a shellcheck disable, an actionlint ignore, an
+# "audit-ok" marker that stands a fleet check down. Markdown is
+# excluded because the plans discuss suppressions as a subject.
+git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- ':(exclude)*.md' | \
+    grep -nE '^\+.*\b(TODO|FIXME|HACK|XXX)\b'
+git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- ':(exclude)*.md' | \
+    grep -nE '^\+.*(# shellcheck disable|# noqa|audit-ok:|actionlint-ignore)'
+
+# 17. Documentation touched at all, plans aside. If this prints
+# nothing and the diff changes behaviour, that is the warning:
+# docs/nightly-build.md is the operator's runbook for the build
+# and goes stale silently, because the only reader who notices is
+# someone working an incident.
+git diff --name-only "${AUDIT_RANGE:-origin/develop...HEAD}" \
+    -- 'docs' '*.md' ':(exclude)docs/plans'
+
+# 18. The retention arithmetic and the publish label path,
+# touched at all. REPORT ONLY -- 2d judges it, and nothing here
+# decides anything. Retention keeps the seven newest images of
+# each label and deletes the rest through an rsync --delete
+# driven by a listing of the far end, so a wrong answer deletes
+# published images that cannot be rebuilt as they were. The
+# label path is how an image gets published under a name: output
+# path, outdir, label, and the destination they are joined into.
+git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- 'build.sh' | \
+    grep -nE '^[-+][^-+].*(prune_published|publish_image|keepers|sorted|saw_latest|start=|--delete|latest\.qcow2|publish_target|/srv/sf-images/output)'
+```
+
+Exit condition: wave 1 passes when `pre-commit` and
+`tools/run-tests.sh` are clean, checks 3, 4, 6, 9 and 10 report
+what they report today, and every grep has either no hits or
+hits the management session has looked at and accepted. The
+greps report; they do not block.
+
+## Wave 2: Deeper review
+
+Only run wave 2 after wave 1 passes. Substitute the concrete
+range into each brief before handing it over, rather than passing
+the expansion, and tell each agent which range it is reading.
+
+### 2a. Code quality
+
+| Setting | Value |
+|---------|-------|
+| Model | sonnet |
+| Effort | medium |
+
+**Brief for sub-agent:**
+
+The mechanical sweep has already extracted the TODO comments,
+the new suppressions, the touched files over 800 lines and the
+added lines over 120 characters. Take that report as input and
+triage each: blocking or advisory, and why. Read each file over
+800 lines whole, not only its hunks.
+
+Then the judgment-level review of the diff. The question running
+through all of it is whether the change belongs where it is.
+
+- **The errexit contract in `build.sh`.** The script runs under
+  `set -o errexit` at the top level, and `build_one()` runs with
+  errexit **off** -- bash disables it for the whole of a function
+  invoked from the condition of an `if`, which is how `build()`
+  calls it, and that is deliberate so one image failing does not
+  take the other thirteen with it. The consequence is that every
+  fallible command inside `build_one`, `publish_image`,
+  `prune_published` and `prune_published_in` is checked by hand
+  and returns non-zero itself. An unchecked command added to any
+  of them is the finding, and it is the class that publishes
+  whatever happened to be on disk. Read the header comment on
+  `build_one` before judging anything inside it.
+- **Where the change belongs.** `build.sh` decides what is built
+  and publishes it; `elements/` change what is inside an image;
+  `tools/` holds the things that have to run away from the build
+  host -- the freshness watchdog, the matrix builder, the
+  issue filing -- and is the only code with unit suites. A check
+  written inline in `build.sh` that could have gone in `tools/`
+  has no test and never will; an image change written in
+  `build.sh` instead of an element applies to every image rather
+  than the ones that want it.
+- **No second copy of the image list.** The freshness watchdog
+  and the workflow's build matrix both read
+  `build.sh --list-images` rather than keeping their own list,
+  because a second copy stops covering anything added to the real
+  one and says so to nobody. A new consumer with its own list is
+  a blocking finding, and the flag is handled before the
+  root-only preamble precisely so an unprivileged caller can use
+  it.
+- **What must not be exported into the build.** The
+  `disk-image-create` call runs under
+  `env -u SF_IMAGES_PUBLISH_TARGET -u RSYNC_RSH`, because every
+  element hook and chroot scriptlet inherits the build's
+  environment, and the build log is published beside the image
+  with no masking. A variable added to the build's environment is
+  a variable an element can print into a public log.
+- **Quoting versus deliberate word splitting.** Where an
+  unquoted expansion is meant to become several arguments -- a
+  DIB element list, a bindep package list -- the suppression is
+  per line and carries its reason. A file-top blanket disable, or
+  a reason-free one, is a finding.
+- **Duplicated logic.** The dispatch blocks resemble each other
+  by design and the resemblance is the point: each is one image's
+  record, readable on its own. Do not propose collapsing them
+  into a loop over a table; that trade was considered and the
+  per-block form is what lets a reviewer see one image's
+  arguments without holding a data structure in their head. Flag
+  duplication elsewhere.
+- **Comment proportion, read against this repository.** Large
+  parts of `build.sh` are more comment than code, and most of
+  that is deliberate: the comments carry why a check exists,
+  which outage produced it, and what happens if it is removed.
+  That is exactly what the block below says earns its length, so
+  the bar for cutting one here is high -- a comment explaining
+  which failure a line prevents is the most valuable thing in the
+  file. Apply the block to what the diff *adds*, and treat a diff
+  that shortens the file by deleting that reasoning as a finding
+  rather than a win.
+
+<!-- PLACEHOLDER 6b: shared-block comment-proportion -->
+
+<!-- PLACEHOLDER 6b: shared-block source-file-size -->
+
+On `source-file-size` in this repository: `build.sh` is 1,179
+lines, inside the range where growth is itself worth raising, and
+there is no size ratchet here to check it on commit, so you are
+the ratchet. Say what the diff does to that number and whether a
+seam exists that a split would follow. The honest answer today is
+that the obvious seam -- the dispatch table at the end -- is the
+part that least wants moving, because the suites extract it from
+this file by its first and last lines.
+
+<!-- PLACEHOLDER 6b: shared-block plan-references-in-code -->
+
+The grep for this one, adapted to shell and YAML, with markdown
+and the plans directory excluded because a plan citing itself is
+its job:
+
+```
+git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
+    -- ':(exclude)*.md' ':(exclude,glob)docs/**/plans/**' | \
+    grep -niE '^\+[^+].*(\bphases?\s+[0-9]+[a-z]*\b|\bphase-[0-9]+\b|\bdecisions?\s+[0-9]+\b|\bsteps?\s+[0-9]+[a-z]+\b|PLAN-[A-Za-z0-9._-]+\.md)'
+```
+
+A hit is a candidate, not a verdict. `build.sh`'s comments today
+cite dates, pull request numbers and issue numbers, all of which
+a reader can look up and none of which require the plan; that is
+the form to keep.
+
+Out of scope: fixing anything -- report, do not edit. Whether a
+test would catch it belongs to 2b, documentation wording to 2c,
+and the publishing and secret paths to 2d. Code on lines the diff
+does not touch is backlog: name it in one line if it is relevant
+to a finding, and do not raise it as a finding against this
+change.
+
+Report findings as a bullet list. For each, state the file, the
+line, and whether it is blocking or advisory.
+
+### 2b. Test review
+
+| Setting | Value |
+|---------|-------|
+| Model | sonnet |
+| Effort | medium |
+
+**Brief for sub-agent:**
+
+Review the diff for test coverage. The suites are
+`tools/test-*.sh`, ten of them, driven by `tools/run-tests.sh`;
+all are plain bash, need only bash, git and python3, build their
+fixtures under a temporary directory, and run as a CI job of
+their own. Each extracts the region of `build.sh`, or the element
+file, that it tests out of the shipped file at run time rather
+than carrying a copy, so that it tests what actually ships.
+
+**Start from the lesson this repository paid for.** A shellcheck
+cleanup quoted `${output}` across the dispatch table and, in an
+early draft, dropped the separating space at all 34
+`build ${output} <release>` sites. The release was glued onto the
+output path and every later argument shifted by one, which for
+the five-argument blocks still leaves a plausible-looking call.
+`shellcheck`, `bash -n` and `tools/run-tests.sh` all passed,
+because none of them ran those lines. Only review caught it
+(#42, #43), and the verification build covered 2 of the 34 sites.
+
+So: **a change whose static checks are green has proved less than
+it looks.** The question to ask about every behaviour change in
+the diff is not whether the suite passes but *which lines a
+failing test would actually have to touch* -- and whether any
+test touches them. If the answer is none, that is the finding,
+and it is a finding about this change rather than a note for
+later.
+
+`tools/test-build-dispatch.sh` now drives all 34 sites, with a
+recording stub for `build()`, and asserts the shape of every
+call: the argument count, that the first argument is a path
+ending in `.qcow2`, that the release is non-empty and contains no
+slash, that the python marker is `-` or a number, that the
+element list is non-empty, that the fifth argument is the agent
+package wherever one is expected, and that the set of guard
+labels equals the set of output directories. Do not assume that
+closed the class. What it does not check:
+
+- that the release codename *means* the label's version, or that
+  the extras element matches either -- the two-year
+  Debian-11-as-Debian-12 defect would pass this suite. Wave 1's
+  check 6 is a grep over the file, not a test;
+- the build itself. Nothing in the suites runs
+  `disk-image-create`, qemu-img, or anything that needs root or a
+  build host, so the whole path from `build_one` through the
+  transcode is covered only by the nightly;
+- a published image being bootable. `verify-release` compares the
+  built image's `os-release` against the label as the image is
+  assembled, and `tools/test-verify-release.sh` tests that
+  element -- but against a fabricated `os-release` file, not a
+  real image;
+- most of `build_one`'s failure branches. It has ten
+  "BUILD FAILED" paths, each of which pushes a Loki record and
+  returns 1. Those are the lines written once and never run
+  again, and they are the lines that decide whether a failure is
+  reported or silent.
+
+Then:
+
+- Does every new or changed behaviour have a test that fails
+  before the change and passes after? Name it.
+- Does a new suite prove the thing it is meant to catch *fails*,
+  not only that the happy path passes? A suite that asserts only
+  success passes when the code under test is a no-op.
+- Does a change to `build.sh` break a suite's extraction without
+  breaking the suite? That is the quiet one: a `sed -n` range or
+  a `grep -oE` guard pattern that stops matching leaves a suite
+  that passes over nothing. `test-build-dispatch.sh` guards
+  against this explicitly, by failing if it extracts fewer than
+  30 labels; check whether the others would notice.
+- Does any new test reach outside its fixture -- the real
+  repository, the network, `gh`, a build host, root? Those pass
+  here and fail on a bare runner.
+- Where a gap is real but out of scope for the change in hand,
+  say so plainly and record it rather than silently widening the
+  change.
+
+<!-- PLACEHOLDER 6b: shared-block functional-test-coverage -->
+
+Out of scope: writing the tests, and judging whether the code
+itself is right -- that is 2a's. The long-standing gaps above are
+context for your judgement of this change, not findings to file
+against it; say which of them the change widens, if any.
+
+Report findings as a bullet list grouped by file.
+
+### 2c. Documentation review
+
+| Setting | Value |
+|---------|-------|
+| Model | sonnet |
+| Effort | medium |
+
+**Brief for sub-agent:**
+
+Check that the documentation matches the code as the diff leaves
+it. `docs/` is the default home for anything a human would also
+want: a configuration reference, a runbook, a deep dive on one
+part of the build. Two files are the exception and both are
+small on purpose.
+
+**`AGENTS.md` is 21 lines and `ARCHITECTURE.md` is 78.**
+`AGENTS.md` is loaded into every session, so every line it
+carries costs context on every task in this repository;
+`ARCHITECTURE.md` is what a reader opens first to find out what
+the shape of the thing is. A diff that grows either is a finding
+until it is argued, and the argument has to be that the content
+could not live in `docs/` with a link left behind. Content that
+could is a blocking finding, and the fix is to move it.
+
+<!-- PLACEHOLDER 6b: shared-block readme-discipline -->
+
+<!-- PLACEHOLDER 6b: shared-block llm-doc-discipline -->
+
+<!-- PLACEHOLDER 6b: shared-block diagram-discipline -->
+
+In this repository specifically:
+
+- `docs/nightly-build.md` is the operator's runbook: how the
+  nightly is dispatched, how to rebuild one image by hand, how to
+  try a `build.sh` change before it merges, where the logs go,
+  what to do when a build fails, and how the publishing
+  credential works. A change to any of those belongs there, and
+  it goes stale quietly -- the only reader who notices is
+  somebody working an incident.
+- **One canonical home per fact, and the element lists break it
+  today.** `README.md` lists every custom element and so does
+  `ARCHITECTURE.md`'s element-group section, in different words.
+  A new element, or a changed dependency between the extras
+  elements, makes both wrong at once. Do not add a third copy.
+  Where the diff touches one, say whether the other is now
+  wrong; where it adds an element, the description belongs in
+  `docs/` with the two existing lists left as they are or
+  reduced to a pointer.
+- `README.md` is a pitch, and it is also public. It is where a
+  deployment host name leaked once (#15), and where the
+  publishing target and Loki destination are deliberately *not*
+  named. A diff that names a host, a tenant or a path in it is a
+  blocking finding, not a documentation improvement.
+- An ASCII box-and-arrow diagram added to any of these is a
+  finding under the block above. There is no diagram in this
+  repository's documentation today, so the first one sets the
+  convention.
+
+<!-- PLACEHOLDER 6b: shared-block plan-phase-references -->
+
+Plans live in `docs/plans/`, as sections inside a master plan
+rather than as separate phase files, with one exception that
+spanned another repository. Check that the plan the diff belongs
+to still describes reality: the execution table's status matches
+what landed, the record of what put each phase on `develop` is
+there and takes one of the forms the range rules above accept,
+deferred items are written down rather than dropped, and the row
+in `docs/plans/index.md` agrees with the plan.
+
+Out of scope: editing the documentation, code correctness, and
+rewriting a plan's reasoning. You are checking that the
+documentation says what is true now, not improving how it reads.
+
+Report findings as a bullet list. "No documentation gaps found"
+is a valid answer.
+
+### 2d. Security and publishing
+
+| Setting | Value |
+|---------|-------|
+| Model | opus |
+| Effort | high |
+
+**Brief for sub-agent:**
+
+Security review of the diff. Read the code, not just the diff
+summary.
+
+The threat model is worth stating because it is not a product's.
+This repository has no users and holds no data. What it has is:
+root on an ephemeral CI VM whose runner holds a key reaching
+every node in the CI mesh; an SSH key that can write the
+document root of the site every guest and every CI runner in the
+fleet boots from; and a build that fetches upstream code --
+diskimage-builder from master, nightly, plus whatever the distro
+mirrors serve -- and runs it as root. The interesting defects
+are the ones that reach out of this repository.
+
+- **The trigger surface.** `image-build.yml` is dispatch-only,
+  and `push`, `pull_request`, `pull_request_target` and
+  `schedule` are forbidden in it. Anything that would let code
+  from a fork, or from a pull request, reach that job is a
+  critical finding. Check the environment gate too: the
+  publishing secrets live in an environment only `develop` may
+  deploy from, and the step conditions repeat the ref check so
+  that a branch dispatch shows as skipped rather than as a failed
+  environment check.
+- **The publishing credential.** It is written to
+  `RUNNER_TEMP`, never passed as an argument, checked before
+  anything is built, shredded afterwards, and pinned to a known
+  host key with ssh told to read no other `known_hosts`. Any
+  change that passes it as an argument, logs it, widens the
+  `StrictHostKeyChecking` settings, or replaces the pin with a
+  key scan at run time is a finding.
+- **Token reach.** `issues: write` exists on exactly one job,
+  which runs no build code. A grant that moves to the top level,
+  or onto the build job, puts an issue-writing token in a root
+  shell running upstream code.
+- **Untrusted input into a command run as root.** The workflow's
+  image list is a dispatch input. It goes through the environment
+  rather than being interpolated into a script, and
+  `tools/image-matrix.sh` refuses anything but letters, digits,
+  `.`, `:` and `-`, starting with a letter or digit -- the first
+  character as strictly as the rest, because `build.sh` reads
+  flags before its image list and a name like `--no-push` would
+  be taken as a flag, leaving a job green having built nothing.
+  A change that loosens that character set, or that builds a
+  command from the input some other way, is a finding.
+
+<!-- PLACEHOLDER 6b: shared-block path-traversal-review -->
+
+What that block bites on here. Nothing in this repository takes
+a request parameter, but two values the process did not choose
+become paths. The first is the image label: it comes from a
+dispatch input, is validated as above, and then becomes a
+directory component twice over -- in
+`/srv/sf-images/output/<label>/` on the build host, and in the
+rsync destination `<target><label>/`, where the target is a
+secret that may be `user@host:path`. The validation is the
+guard, so a path built from a label that did not pass through it,
+or a loosening of it, is the finding; a label containing a slash
+or a leading `-` is what the characters exclude. The second is
+the listing of the publish target that the retention sweep
+parses: those names come from the far end, and they decide what
+gets deleted. The parser accepts only `*.qcow2` regular files and
+`latest.qcow2`, rejects a name with a space in it, and refuses to
+delete anything unless the listing shows both the image just
+published and `latest.qcow2`. Judge any change to that parser as
+a change to a delete decision.
+
+<!-- PLACEHOLDER 6b: shared-block python-version-discipline -->
+
+What that block bites on here, because it is not what it looks
+like. **This repository has no Python files at all.** There is no
+`pyproject.toml`, no `requires-python`, no type hints and no
+mypy. What there is, is inline `python3` in three places:
+`build.sh`'s Loki push, `tools/image-matrix.sh` and
+`tools/build-failure-issue.sh`. So:
+
+- The floor is not declared anywhere; it is whatever `python3`
+  the builder VM and the hosted runners ship. The builder is
+  pinned by a runner label naming a Debian release, and that
+  label is the declared builder OS -- so the floor moves when
+  somebody changes a `runs-on:` line, not when somebody edits a
+  packaging file.
+- `build.sh`'s heredoc runs with `|| true`, so a syntax error in
+  it does not fail the build: it loses the log shipping silently,
+  which is this repository's characteristic failure. That is the
+  finding shape to look for -- new syntax in that heredoc is not
+  a style point, it is a logging path that stops reporting and
+  says nothing.
+- If the diff adds or changes no inline `python3`, record the
+  block as not applying and say why, rather than leaving the
+  reader to guess whether it was considered.
+
+**Then the question no other runbook in the fleet asks, and the
+one this brief exists for:**
+
+> **Does a broken change publish nothing, or publish something
+> wrong?**
+
+A change that publishes nothing is recoverable: the images on the
+site stay as they were, the freshness watchdog notices within
+seventy-two hours, and the next night fixes it. A change that
+publishes something wrong is not recoverable. It is downloaded by
+every guest and every CI runner that boots from that site, for as
+long as it takes somebody to notice, and the last time that
+happened it was two years.
+
+So for anything in the diff that touches the build, the
+transcode, the symlink, the publish or the retention sweep, say
+which of the two it fails as. The shapes to hold against it:
+
+- **A stale artefact published under a later label.**
+  `build_one` removes `temp.qcow2` before `disk-image-create`
+  runs, and checks that the removal worked, because the cleanup
+  after the transcode is skipped by every failure between the two
+  and by a run killed part way. Without that, a build that exits
+  zero and prints its success marker without writing its output
+  would publish the previous image under this one's name. That
+  was found in the 2026-10-08 audit and fixed in #22. Any change
+  that moves, conditions or removes that cleanup is this shape.
+- **`latest.qcow2` pointing at a file still in transit.** The
+  symlink is sent in a second rsync of its own, after the image,
+  because rsync promises nothing about the order it sends files
+  in. Collapsing the two rsyncs into one is this shape.
+- **The retention sweep deleting the wrong thing.** It keeps the
+  seven newest images of a label and deletes the rest, and it
+  cannot run `rm` at the far end, so the deletion is an
+  `rsync --delete` against a staging directory naming the
+  keepers. A listing that parsed as empty would turn "keep
+  seven" into "keep nothing", and a deleted image cannot be
+  rebuilt as it was. The refusal is the control: nothing is
+  deleted unless the keep set contains both the image just
+  published and `latest.qcow2`, which were both sent moments
+  ago. Changes to the parse, the sort, the `start` arithmetic,
+  the include filters or the refusal are all this shape, and the
+  sweep is also the one failure that is deliberately not fatal,
+  because the image is already published by then.
+- **A failure that reports nothing.** The reporting paths are the
+  ones that broke in both real outages. If the diff adds a path
+  that can end the run, does it still reach the exit trap, the
+  run summary and the Loki push? If it adds something that runs
+  unattended, what does a human see when it fails?
+
+Out of scope: the CI mesh, the runner images and the conductor
+that dispatches the nightly, all of which live in other
+repositories -- treat them as the environment this code runs in,
+not as things to audit. Also out of scope: redesigning the
+publishing transport, and fixing anything. Report, do not edit.
+
+Report findings with severity (critical / high / medium / low /
+informational). For each, state the file, the line, the class of
+defect, and a recommended fix. For every publishing-path finding,
+state explicitly whether it publishes nothing or publishes
+something wrong.
+
+## Management session checklist
+
+After the agents complete:
+
+- [ ] Wave 1 ran in full and every command's output was
+      recorded, including the ones that found nothing.
+- [ ] Wave 2 findings reviewed, and each one either fixed or
+      declined **in writing**, where the next reader will find
+      it.
+- [ ] Blocking findings from 2a, 2b and 2c fixed, and the
+      verification that proves it stated.
+- [ ] Security findings from 2d assessed; critical and high are
+      fixed before the push.
+- [ ] Every publishing-path finding carries its answer to "fails
+      closed or publishes something wrong".
+- [ ] `pre-commit run --all-files` and `tools/run-tests.sh`
+      clean on the final tree.
+- [ ] Commit history is clean: no fixups that should be
+      squashed, no accidental files, no WIP subjects.
+- [ ] Branch is up to date with `develop`.
+- [ ] Ready to push.
+
+### The five questions this file has to answer
+
+A push audit over a whole plan's work has a floor of five
+questions, whatever else it asks. Each is answered somewhere
+above, and this is where to confirm it:
+
+- [ ] **1. Every recorded landing takes one of the allowed
+      forms.** A merge commit with two parents, read against its
+      first parent; every commit of a direct landing, or its
+      `first..last` range read with the caret; a landing in
+      another repository, whose own audit is cited rather than
+      run again; or a statement that no range is recoverable,
+      naming the paths the audit read instead. This one is about
+      the plan's record rather than the diff, so it is checked
+      here and not in a wave: read the plan's own record of what
+      landed, confirm each entry is one of those forms, and fix
+      the record if it is not. An audit cannot be scoped from a
+      record that says a single non-merge commit.
+- [ ] **2. Anything added that runs unattended reports its own
+      failure where a human sees it.** Two things run unattended
+      here. The nightly build is dispatched by the conductor and
+      reports through the run summary shipped to Loki, the
+      per-image logs, and the issues
+      `report-build-failures` files and closes. The freshness
+      watchdog runs on a GitHub schedule, deliberately off the
+      fleet's own infrastructure, and reports by filing an
+      issue -- and GitHub disables a scheduled workflow in a
+      repository with no commits for sixty days, saying so only
+      in the Actions tab, so its silence is not evidence.
+      Answered by wave 1 checks 9 and 10 for the trigger and
+      token surface, and by 2d's last shape for whether a new
+      failure path still reaches a reporting path.
+- [ ] **3. No secret or token entered the repository, and no
+      private hostname or IP address entered a repository more
+      public than the one it came from.** Answered by wave 1
+      checks 11, 12 and 13, and by 2d's credential bullet. This
+      repository is public, so "more public" means any private
+      name at all.
+- [ ] **4. Anything removed or renamed has no consumer left,
+      checked by grep rather than by assumption, with the greps
+      stated.** Name them here. The consumers that are not in
+      this repository: image labels are booted by anything
+      pointed at the published site, and are baked into
+      another repository's CI image lists; `--list-images` is
+      read by `tools/check-image-freshness.sh` and
+      `tools/image-matrix.sh`; the published directory layout --
+      one directory per label, dated file names, a
+      `latest.qcow2` symlink, a `.log` beside each image -- is
+      read by the freshness check and by every consumer of the
+      site. A retired image label is a renamed interface even
+      though no code changed.
+- [ ] **5. Where the repository publishes something, a broken
+      change fails closed.** Answered by 2d's prominent
+      question, and it is the one item that must have a sentence
+      written against it rather than a tick: say which way each
+      publishing-path change fails.

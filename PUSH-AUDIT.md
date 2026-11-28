@@ -52,8 +52,20 @@ Work that has already landed sets `AUDIT_RANGE` explicitly:
   `AUDIT_RANGE=<sha>^1..<sha>`, whose diff against the first
   parent is the whole of what that pull request put on
   `develop`;
-* a plan whose phases landed as several merges runs every
-  command once per merge, rather than trying to span them;
+* a plan whose phases landed as several merges splits the checks
+  by what they read, rather than running everything once per
+  merge -- at a dozen merges that is hundreds of command runs and
+  dozens of sub-agents, and an audit that size gets truncated,
+  which is a partial run that reports clean. The checks that read
+  files whole (1, 2, 3's first command, 6, 7's `build.sh`, 8's
+  first four commands, the first command of 9, 10 and 11, and 13)
+  run once over the final tree, because they read the tip, not
+  the range. The diff greps, and wave 2, run once per merge, which
+  is where attribution matters: a hit has to be laid at the
+  landing that introduced it. A spanning `<first>^1..<last>`
+  range is not a substitute, because it also carries every
+  unrelated commit merged in between and its hits cannot be
+  attributed without that per-merge run;
 * a phase that landed directly, with no merge commit, sets
   `AUDIT_RANGE=<first>^..<last>` -- **with the caret**. The
   bare `first..last` is the label the record carries, but
@@ -103,6 +115,13 @@ observed is not a check -- it is a command nobody has seen work.
 Several of these are expected to print nothing today, and that
 is the result they are reporting.
 
+"Today", here and in every check below, means 2026-11-28, with
+`origin/develop` at 4444246: the counts, line numbers and expected
+outputs were all measured there. A figure that no longer matches
+is a signal to re-derive that baseline from the tree before the
+change, not a finding against the change -- the difference may be
+some earlier landing's, and only the baseline run can tell.
+
 First, the setup the checks below depend on:
 
 ```
@@ -110,15 +129,32 @@ First, the setup the checks below depend on:
 # widens the audit silently, even under the range rules above.
 git fetch origin
 
+# The range, and how much is in it. Record all three lines in the
+# report: they are wave 1's equivalent of the totals every wave 2
+# report has to state. An unset or mistyped range is an empty
+# diff, and an empty diff makes checks 5, 8, 11, 12 and 15 to 18
+# print nothing -- which is also what each of them prints when it
+# passes. Zero files or no shortstat line means the range is
+# wrong, not that the change is clean: fix the range and start
+# again.
+echo "AUDIT_RANGE=${AUDIT_RANGE:-origin/develop...HEAD}"
+git diff --shortstat "${AUDIT_RANGE:-origin/develop...HEAD}"
+git diff --name-only "${AUDIT_RANGE:-origin/develop...HEAD}" | wc -l
+
 # The pinned shellcheck, and PyYAML for check 9, in a venv of
-# their own. .pre-commit-config.yaml runs shellcheck-py 0.11.0.1,
-# and a different version finds a different set of things, so the
-# audit uses the version the hook uses. The ":?" makes a failed
-# mktemp stop the command that uses it rather than build the venv
-# at /venv.
+# their own. A different shellcheck finds a different set of
+# things, so the audit uses the version the pre-commit hook uses,
+# read from .pre-commit-config.yaml rather than restated here:
+# renovate bumps the hook's rev in that file and cannot see this
+# one. The ":?" guards make an empty read or a failed mktemp stop
+# the command that uses it, rather than install whatever pip
+# picks or build the venv at /venv.
+SHELLCHECK_REV="$(awk '/shellcheck-py\/shellcheck-py/ { f = 1 }
+    f && /rev:/ { sub(/^v/, "", $2); print $2; exit }' .pre-commit-config.yaml)"
 AUDIT_VENV="$(mktemp -d)"
 python3 -m venv "${AUDIT_VENV:?mktemp failed}/venv"
-"${AUDIT_VENV}/venv/bin/pip" install --quiet shellcheck-py==0.11.0.1 pyyaml==6.0.2
+"${AUDIT_VENV}/venv/bin/pip" install --quiet \
+    "shellcheck-py==${SHELLCHECK_REV:?no shellcheck-py rev in .pre-commit-config.yaml}" pyyaml==6.0.2
 SHELLCHECK="${AUDIT_VENV}/venv/bin/shellcheck"
 PYTHON="${AUDIT_VENV}/venv/bin/python3"
 ```
@@ -291,6 +327,15 @@ built image's `os-release` against the label, which is the other
 half of this control; this is the half that catches it before a
 build runs.
 
+A `MISMATCH` is a question, not a verdict. If an image ever
+deliberately pairs a codename with a second extras element -- a
+variant that leaves the extras out, say -- that is recorded as an
+accepted exception in a comment above the dispatch block it
+belongs to, naming this check, so the next auditor can tell it
+from a regression. Neither editing the awk mid-audit nor waving
+the line through is the answer: the second is how a real one gets
+past later.
+
 ### 7 and 8: values that do not survive to where they are read
 
 ```
@@ -345,11 +390,16 @@ check7() {
         }
     ' "$1"
 }
-for f in build.sh $(git diff --name-only --diff-filter=d \
-        "${AUDIT_RANGE:-origin/develop...HEAD}" \
-        -- 'tools/*.sh' ':(exclude)tools/test-*.sh'); do
-    check7 "${f}"
-done
+check7 build.sh
+# -z and read -d '' for the same reason as checks 3 and 4: an
+# unquoted $(git diff ...) splits a path on whitespace and
+# glob-expands it.
+git diff --name-only -z --diff-filter=d \
+    "${AUDIT_RANGE:-origin/develop...HEAD}" \
+    -- 'tools/*.sh' ':(exclude)tools/test-*.sh' | \
+    while IFS= read -r -d '' f; do
+        check7 "${f}"
+    done
 
 # The control: the #22 shape, then a heredoc body and a comment
 # that each mention a variable assigned further down. It must
@@ -426,16 +476,22 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" | \
 # on: push, on: [push, workflow_dispatch] and a one-line mapping
 # are all the same answer. It prints workflow_dispatch alone
 # today. PyYAML reads the bare key on as the boolean true, which
-# is why both are looked up. The diff grep shows where a trigger
-# came in.
+# is why both are looked up. A missing or empty trigger set is
+# reported rather than crashing, and a forbidden set exits
+# non-zero as well as saying so. The diff grep shows where a
+# trigger came in.
 "${PYTHON}" -I -c '
 import sys, yaml
 doc = yaml.safe_load(open(sys.argv[1]))
 on = doc.get("on", doc.get(True))
+if not on:
+    print("FORBIDDEN: image-build.yml has no trigger set at all")
+    sys.exit(1)
 names = sorted([on] if isinstance(on, str) else on)
 print("triggers:", " ".join(names))
 if names != ["workflow_dispatch"]:
     print("FORBIDDEN: image-build.yml must be triggered by workflow_dispatch alone")
+    sys.exit(1)
 ' .github/workflows/image-build.yml
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
     -- '.github/workflows/image-build.yml' | \
@@ -493,10 +549,22 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # itself; gitleaks below still reads it. The optional group in
 # the first pattern is what lets an address be the first thing on
 # the added line.
+#
+# The second pattern matches host-shaped names only, because
+# some bare names are accepted existing usage: sfyow, the Loki
+# tenant and the publish host, is named deliberately in
+# ARCHITECTURE.md, docs/nightly-build.md, PLAN-TEMPLATE.md and
+# block-device-compat.yaml, and a diskimage-builder patch carries
+# its author's stillhq.com address. Matching those would fire on
+# every change that touches the operator's runbook, which check 17
+# asks for, and a check that always fires is one an auditor learns
+# to wave through. The finding is a new host name, address or
+# path -- sfyow.<domain>, <host>.stillhq.com -- not a new mention
+# of a name the repository already publishes.
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- ':(exclude)PUSH-AUDIT.md' | \
     grep -nE '^\+(.*[^0-9.])?(10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3})'
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- ':(exclude)PUSH-AUDIT.md' | \
-    grep -niE '^\+.*([a-z0-9-]+\.(home|lan|internal|local|localdomain)\b|\bstillhq\.com\b|\bsfyow\b|\bsfcbr\b)'
+    grep -niE '^\+.*([a-z0-9-]+\.(home|lan|internal|local|localdomain)\b|[a-z0-9-]+\.stillhq\.com\b|\b(sfyow|sfcbr)\.[a-z])'
 
 # 13. gitleaks over the history reachable from HEAD, which is
 # what the secret-scanning workflow runs. --log-opts=HEAD scopes
@@ -513,6 +581,13 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- ':(exclude)PUSH-AUDIT.md' | 
 # leak on the runbook that describes the scan -- and gitleaks.yml
 # runs on every push. The shell joins the halves, so the file that
 # gets scanned still holds a real detectable key.
+#
+# Record the version that ran. The check was calibrated against
+# 8.16.0, which is what Debian 13 packages and so what
+# gitleaks.yml installs; another release ships another default rule
+# set, which the control below cannot see, because it only proves
+# the binary found something.
+gitleaks version
 gitleaks detect --source . --log-opts=HEAD --redact --verbose --no-banner
 
 control="$(mktemp -d)"
@@ -526,13 +601,16 @@ Where the host has no `gitleaks` -- it is packaged from Debian 13
 onward, and the workflow installs it with apt -- the pinned
 upstream container does the same job. A git worktree's `.git` is
 a file pointing at the main clone, so the common git directory
-has to be mounted as well or the scan sees no history at all:
+has to be mounted as well or the scan sees no history at all.
+Both mounts are read-only, because a scanner needs nothing more,
+and the image is pinned by digest as well as by tag, because a tag
+can be moved:
 
 ```
 docker run --rm \
-    -v "$(git rev-parse --path-format=absolute --git-common-dir):$(git rev-parse --path-format=absolute --git-common-dir)" \
-    -v "$(pwd):$(pwd)" -w "$(pwd)" \
-    zricethezav/gitleaks:v8.16.0 \
+    -v "$(git rev-parse --path-format=absolute --git-common-dir):$(git rev-parse --path-format=absolute --git-common-dir):ro" \
+    -v "$(pwd):$(pwd):ro" -w "$(pwd)" \
+    zricethezav/gitleaks:v8.16.0@sha256:3a96a8a11de886924ff87fe6295ca89535959fe0ac7d416adbbf0006b2b42f31 \
     detect --source . --log-opts=HEAD --redact --verbose --no-banner
 ```
 
@@ -601,12 +679,21 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- 'build.sh' | \
     grep -nE '^[-+]([^-+].*)?(prune_published|publish_image|keepers|sorted|saw_latest|start=|--delete|latest\.qcow2|publish_target|/srv/sf-images/output)'
 ```
 
-Exit condition: wave 1 passes when `pre-commit` and
-`tools/run-tests.sh` are clean, checks 3, 4, 6, 7, 9 and 10
-report what they report today, the controls in checks 6, 7 and
-13 report the defect they plant, and every grep has either no hits or
-hits the management session has looked at and accepted. The
-greps report; they do not block.
+Exit condition: wave 1 passes when the range totals recorded in
+the setup are non-zero and match the range being audited,
+`pre-commit` and `tools/run-tests.sh` are clean, checks 3, 4, 6,
+7, 9 and 10 report what they report today, the controls in checks
+6, 7 and 13 report the defect they plant, and every grep has
+either no hits or hits the management session has looked at and
+accepted. Without the totals, an empty grep cannot be told from a
+grep that read nothing. The greps report; they do not block.
+
+Once wave 1's findings are settled -- a fix re-runs the checks it
+touched, which needs the venv -- remove it:
+
+```
+rm -rf "${AUDIT_VENV:?}"
+```
 
 ## Wave 2: Deeper review
 

@@ -1492,6 +1492,7 @@ run as well:
 
 | Check | Output |
 |---|---|
+| setup | 3 files changed, 282 insertions, 104 deletions (added in the second round; measured then) |
 | 1 | every pre-commit hook passed |
 | 2 | ten suites, 190 checks passed |
 | 3 | nothing: no shellcheck finding on `build.sh`, no `tools/` script touched |
@@ -1517,6 +1518,47 @@ carries current shared blocks and is referenced from AGENTS.md". The
 ten extraction diffs are empty against both c605ae1 and
 shakenfist/development's `main` at d302dd7. The comment on
 development#232 is still to do, after the merge, as 6d says.
+
+**2026-11-28 (AEDT), the second review round on PR E** raised four
+`fix`, two `document` and eight `consider` items, down from seven
+`fix`. All four fixes and both documentation items were taken:
+
+* Wave 1 now records the range and its totals before check 1, and the
+  exit condition requires them to be non-zero. That is the wave 2
+  "state your totals" control, which wave 1 lacked, although eight of
+  its checks print nothing both on a pass and on an empty range.
+* The shellcheck version is read from `.pre-commit-config.yaml` rather
+  than restated, because renovate bumps the hook's rev there and
+  cannot see the runbook.
+* Check 12 matches host-shaped names only. `sfyow` is named
+  deliberately in four files and a patch carries its author's
+  `stillhq.com` address, so the bare tokens fired on every change to
+  `docs/nightly-build.md`.
+* Check 7's file loop uses `-z` and `read -d ''` like checks 3 and 4.
+  It was the only unquoted `$(git diff ...)` in the file.
+* The "today" baselines carry the date and commit they were measured
+  at, and the range rules say how to split a many-merge audit: checks
+  that read the tip run once, and diff greps and wave 2 run per merge.
+
+Six `consider` items were one-liners and were taken: check 9 exits
+non-zero on a forbidden or missing trigger set, check 13 records the
+gitleaks version, the container fallback mounts read-only and is
+pinned by digest, a check 6 `MISMATCH` is a question with a stated
+way to record an exception, the venv is removed at the end, and
+`AGENTS.md`'s push-audit sentence is its own paragraph, still within
+23 lines. A regression test for the wave-1 commands is recorded under
+future work rather than built here, because it is a `tools/` change and
+this phase does not touch `tools/`. Splitting the wave 2 briefs into a
+sibling file was declined, for the reasons recorded after the first
+round.
+
+Each change was proved by running the shipped command over planted
+input, with the round-one runbook as the control: twenty cases pass
+against the new file and twelve of them fail against the old one. The
+eight that pass against both are the cases where both versions
+should agree: the host-shaped names that must still be reported, a
+clean trigger set, a missing hook rev, and the container scan, which
+still read 157 commits with read-only mounts.
 
 ### Phase 7. Push audit
 
@@ -1696,6 +1738,16 @@ into it.
   the template's "at least one affected image actually built" check.
   It needs the fork guard from `actions/docs/ci.md`, and it is a trust
   decision Phase 2 deliberately does not take (Phase 2, D2).
+* **A regression test for `PUSH-AUDIT.md`'s wave-1 commands.** They
+  are fenced Markdown, so pre-commit, shellcheck and
+  `tools/run-tests.sh` never run them. Phase 6's R3 mitigation is a
+  manual run, and its first review round found six of eighteen checks
+  reporting clean on input they should have flagged. The shape is the
+  one the existing suites already use: a `tools/test-push-audit.sh`
+  that extracts each fenced wave-1 block from the shipped file and
+  runs it over a fixture repository planting the defect that check
+  exists for. Phase 6 stopped short of it because it does not touch
+  `tools/`.
 
 ### Bugs fixed during this work
 

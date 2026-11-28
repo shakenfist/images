@@ -1334,35 +1334,37 @@ and is why it is recorded.
 
 Each item is something to run.
 
-- [ ] `PUSH-AUDIT.md` exists at the repository root and is the only
-      pre-push audit file; `ls PUSH-TEMPLATE.md` fails.
-- [ ] For each of the ten blocks in `PUSH_AUDIT_BLOCKS`, the span
+- [x] `PUSH-AUDIT.md` exists at the repository root and is the only
+      pre-push audit file: `git ls-files | grep -ci 'push.audit'` is
+      1. (This item first said `ls PUSH-TEMPLATE.md` fails, which
+      named a file nothing had proposed and so could not fail.)
+- [x] For each of the ten blocks in `PUSH_AUDIT_BLOCKS`, the span
       between its markers in `PUSH-AUDIT.md` diffs empty against
       `templates/shared-blocks/<name>.md` in the recorded
       `shakenfist/development` checkout, and `source-file-size` is
       the v2 marker.
-- [ ] `grep -c 'shared-block:' PUSH-AUDIT.md` is 10 and
+- [x] `grep -c 'shared-block:' PUSH-AUDIT.md` is 10 and
       `grep -c 'shared-block-end' PUSH-AUDIT.md` is 10.
-- [ ] `PushAudit().run()` against this worktree reports a pass, with
+- [x] `PushAudit().run()` against this worktree reports a pass, with
       its output recorded in the execution notes.
-- [ ] `grep -n 'PUSH-AUDIT' AGENTS.md` prints the reference, and
+- [x] `grep -n 'PUSH-AUDIT' AGENTS.md` prints the reference, and
       `AGENTS.md` is 23 lines or fewer.
-- [ ] `PLAN-TEMPLATE.md` no longer says there is no `PUSH-AUDIT.md`
+- [x] `PLAN-TEMPLATE.md` no longer says there is no `PUSH-AUDIT.md`
       here, and its `plan-push-audit-phase` block is byte for byte
       what `origin/develop` carries -- only the local note after the
       end marker changed.
-- [ ] `grep -n ' -- .*--name-only\| -- .*--stat' PUSH-AUDIT.md`
+- [x] `grep -n ' -- .*--name-only\| -- .*--stat' PUSH-AUDIT.md`
       prints nothing: no flag sits after a `--`.
-- [ ] `grep -c 'origin/master\|refs/heads/master' PUSH-AUDIT.md` is
+- [x] `grep -c 'origin/master\|refs/heads/master' PUSH-AUDIT.md` is
       0, and the `AUDIT_RANGE` default names `origin/develop`.
-- [ ] Every wave-1 command runs as written against
+- [x] Every wave-1 command runs as written against
       `AUDIT_RANGE=4151831^1..4151831` -- Phase 5's landing, chosen
       because it is the one that touched `build.sh` and the hook
       config (it touched this plan file too, which the first draft of
       this item wrongly said it did not) -- with its output recorded,
       including the commands that find nothing.
-- [ ] `pre-commit run --all-files` and `tools/run-tests.sh` pass.
-- [ ] `git diff --name-only origin/develop...HEAD` names exactly
+- [x] `pre-commit run --all-files` and `tools/run-tests.sh` pass.
+- [x] `git diff --name-only origin/develop...HEAD` names exactly
       `PUSH-AUDIT.md`, `AGENTS.md`, `PLAN-TEMPLATE.md` and
       `docs/plans/PLAN-image-build-modernisation.md`.
 - [ ] A comment on shakenfist/development#232 records what landed and
@@ -1430,6 +1432,91 @@ mistake -- it came from reading the last line of `run-tests.sh`'s
 output as its total, which is exactly the shape of unobserved check
 the runbook's "every command's output is reported" rule exists to
 catch.
+
+**2026-11-28 (AEDT), the first review round on PR E** raised seven
+`fix`, two `document` and six `consider` items, and six of the seven
+fixes were wave-1 checks that reported clean on input they should have
+flagged. The fixes were proved with a scratch commit planting the
+shapes the review described, run through the runbook before and
+after: the old runbook caught none of the nine new shapes and the new
+one caught all of them. The 2a and check 15 patterns, which wave 1
+does not run over a commit, were proved by piping planted lines
+through them.
+
+* Check 9 reads the trigger set as YAML instead of grepping for block
+  keys, so `on: [push, workflow_dispatch]` and the one-line forms
+  report `FORBIDDEN`. PyYAML joins shellcheck in the setup venv.
+* Checks 8, 12 and 18, and 2a's plan-reference grep, had a
+  `^\+.*(^|x)` or `^\+[^+].*` prefix that cannot match a token at
+  the start of an added line, so a column-zero `sudo`, private
+  address, `keepers=` or `Phase 6` went unreported. The review named
+  checks 8 and 12. 18 and 2a were found by searching the file for the
+  same prefix, as was check 15's `[^+]`, which dropped any added line
+  starting with a plus.
+* Check 8 also lists every upper-case name `build.sh` reads and never
+  assigns, plus any name assigned from itself, so a variable outside
+  the `SF_IMAGES_` convention shows up.
+* Check 4 picks shell files by shebang rather than by path and names
+  what it skips, so `bash -n` no longer reads `package-installs.yaml`.
+* Check 7 skips heredoc bodies and comment lines, and reports a
+  heredoc that never closes rather than silently skipping the rest of
+  the file. Check 6 clears its label after each pair and reports a
+  build call with no `output=` of its own as `UNPAIRED`.
+* Checks 6 and 7 gained positive controls like check 13's, each
+  planting the defect it exists for. Check 10 names the top-level
+  section a grant sits in. The two `mktemp` calls are guarded with
+  `${var:?}`.
+* 2a's embedded command carries a `<RANGE>` placeholder rather than
+  the expansion, so a brief handed over unsubstituted fails at the
+  shell.
+
+One `consider` item was declined on evidence. It said the gitleaks
+container fallback runs as root and so hits git's dubious-ownership
+guard. The `v8.16.0` image runs as uid 1000 (`gitleaks`), and its
+global git config sets `safe.directory=*`. Run as written over this
+worktree, it scanned 156 commits.
+
+The runbook grew from 1,282 lines to 1,405 in this round, against the
+~700 that 6a's brief expected and the siblings' 690 to 820. The
+round's growth is the controls and the comments saying what each
+check skips and why. The original excess is mostly wave 2's briefs
+and the ten embedded blocks, which are 270 lines on their own.
+That is recorded here rather than cut, because the comments are what
+tell a later reader which of a check's blind spots were chosen.
+
+**Wave 1, run as written over `AUDIT_RANGE=4151831^1..4151831`** (Phase
+5's landing), in a clean shell with the round's fixes applied. This
+host has no packaged gitleaks, so check 13 ran the pinned
+`v8.16.0` container through a shim, and the documented fallback was
+run as well:
+
+| Check | Output |
+|---|---|
+| 1 | every pre-commit hook passed |
+| 2 | ten suites, 190 checks passed |
+| 3 | nothing: no shellcheck finding on `build.sh`, no `tools/` script touched |
+| 4 | nothing: `build.sh` parses, and no element file was touched |
+| 5 | both new disables, each with its reason on the line above |
+| 6 | 34 rows, and "every release pairs with exactly one label version and one extras element"; the control printed `UNPAIRED` and `MISMATCH: release bullseye` |
+| 7 | nothing for `build.sh`; the control reported `BAR` and nothing else |
+| 8 | the convention grep: `RSYNC_RSH` and the three `SF_IMAGES_` names. The inventory: those three plus `BASH_COMMAND`, `LINENO` and `PIPESTATUS`. The self-assignment grep: `build.sh:241`. Then the sudo inventory, nine lines, with no added sudo lines |
+| 9 | `triggers: workflow_dispatch`, and no added trigger lines |
+| 10 | `jobs, job report-build-failures`, and no added grants |
+| 11 | the two comments, no added lines |
+| 12 | nothing, both patterns |
+| 13 | 156 commits, no leaks; the control reported one leak |
+| 14 | `build.sh`, 1179 |
+| 15 | ten dispatch lines, all `build "${output}"` calls |
+| 16 | no markers; the two new shellcheck disables |
+| 17 | nothing: this landing touched only this plan among the docs |
+| 18 | nothing |
+
+`PushAudit().run()`, run from a shakenfist/development checkout at
+a075d04 against this worktree, returned `pass`: "PUSH-AUDIT.md
+carries current shared blocks and is referenced from AGENTS.md". The
+ten extraction diffs are empty against both c605ae1 and
+shakenfist/development's `main` at d302dd7. The comment on
+development#232 is still to do, after the merge, as 6d says.
 
 ### Phase 7. Push audit
 

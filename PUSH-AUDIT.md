@@ -110,15 +110,17 @@ First, the setup the checks below depend on:
 # widens the audit silently, even under the range rules above.
 git fetch origin
 
-# The pinned shellcheck, in a venv of its own.
-# .pre-commit-config.yaml runs shellcheck-py 0.11.0.1, and a
-# different version finds a different set of things, so the audit
-# uses the version the hook uses. The two commands below keep the
-# path.
-SHELLCHECK_VENV="$(mktemp -d)/shellcheck"
-python3 -m venv "${SHELLCHECK_VENV}"
-"${SHELLCHECK_VENV}/bin/pip" install --quiet shellcheck-py==0.11.0.1
-SHELLCHECK="${SHELLCHECK_VENV}/bin/shellcheck"
+# The pinned shellcheck, and PyYAML for check 9, in a venv of
+# their own. .pre-commit-config.yaml runs shellcheck-py 0.11.0.1,
+# and a different version finds a different set of things, so the
+# audit uses the version the hook uses. The ":?" makes a failed
+# mktemp stop the command that uses it rather than build the venv
+# at /venv.
+AUDIT_VENV="$(mktemp -d)"
+python3 -m venv "${AUDIT_VENV:?mktemp failed}/venv"
+"${AUDIT_VENV}/venv/bin/pip" install --quiet shellcheck-py==0.11.0.1 pyyaml==6.0.2
+SHELLCHECK="${AUDIT_VENV}/venv/bin/shellcheck"
+PYTHON="${AUDIT_VENV}/venv/bin/python3"
 ```
 
 ### 1 and 2: lint and the suites
@@ -160,15 +162,25 @@ git diff --name-only -z --diff-filter=d \
 
 # 4. Syntax of every touched shell file. This is the only
 # syntax gate the element hooks get: the pre-commit shellcheck
-# deliberately excludes elements/, because those files are
-# diskimage-builder element data with their own conventions, and
-# all eleven of them are #!/bin/bash scripts that run as root
-# inside a chroot. A typo in one is otherwise found by the
-# nightly.
+# deliberately excludes elements/, because that directory is
+# diskimage-builder element data with its own conventions. The
+# eleven hooks in it are #!/bin/bash scripts that run as root
+# inside a chroot, and a typo in one is otherwise found by the
+# nightly. The same directory also holds element-deps and
+# package-installs.yaml files, which are data, so the shebang
+# decides what is shell rather than the path -- bash -n on YAML
+# passes or fails by accident -- and a file it skips is named,
+# not silently passed.
 git diff --name-only -z --diff-filter=d \
     "${AUDIT_RANGE:-origin/develop...HEAD}" \
     -- 'build.sh' 'tools/*.sh' 'elements/*' | \
-    xargs -0r -n1 bash -n
+    while IFS= read -r -d '' f; do
+        if head -n1 "${f}" | grep -qE '^#!.*[/ ](ba)?sh([[:space:]]|$)'; then
+            bash -n "${f}"
+        else
+            echo "${f}: no shell shebang, not syntax-checked"
+        fi
+    done
 
 # 5. A new "# shellcheck disable" and the line above it. Both
 # disables in build.sh today carry a one-line reason on the
@@ -210,40 +222,64 @@ one block does not show the others.
 ```
 # 6. Label version, release codename and extras element for
 # every dispatch block, and any codename that pairs with more
-# than one of either.
-awk '
-    /^ *output="\/srv\/sf-images\/output\// {
-        label = $0
-        sub(/^ *output="\/srv\/sf-images\/output\//, "", label)
-        sub(/\/.*/, "", label)
-        next
-    }
-    /^ *build "\$\{output\}"/ {
-        release = $3
-        extras = "none"
-        if (match($0, /[a-z0-9-]+-extras/)) extras = substr($0, RSTART, RLENGTH)
-        version = label
-        sub(/^[^:]*:?/, "", version)
-        printf "%-22s %-10s %-18s %s\n", label, release, extras, version
-        seen[release "|" version "|" extras] = 1
-    }
-    END {
-        print ""
-        for (k in seen) {
-            split(k, f, "|")
-            if (!(f[1] in pairs)) { pairs[f[1]] = f[2] "/" f[3]; n[f[1]] = 1 }
-            else if (pairs[f[1]] != f[2] "/" f[3]) n[f[1]]++
+# than one of either. A build call with no output= of its own
+# since the previous one is reported as UNPAIRED rather than
+# borrowing the previous block's label, which would print a
+# plausible row and test the invariant against the wrong version.
+check6() {
+    awk '
+        /^ *output="\/srv\/sf-images\/output\// {
+            label = $0
+            sub(/^ *output="\/srv\/sf-images\/output\//, "", label)
+            sub(/\/.*/, "", label)
+            next
         }
-        bad = 0
-        for (r in n)
-            if (n[r] > 1) {
-                print "MISMATCH: release " r " pairs with more than one version/extras combination"
+        /^ *build "\$\{output\}"/ {
+            if (label == "") {
+                printf "UNPAIRED: build call at line %d has no output= of its own\n", FNR
                 bad = 1
+                next
             }
-        if (!bad)
-            print "Every release pairs with exactly one label version and one extras element."
-    }
-' build.sh
+            release = $3
+            extras = "none"
+            if (match($0, /[a-z0-9-]+-extras/)) extras = substr($0, RSTART, RLENGTH)
+            version = label
+            sub(/^[^:]*:?/, "", version)
+            printf "%-22s %-10s %-18s %s\n", label, release, extras, version
+            seen[release "|" version "|" extras] = 1
+            label = ""
+        }
+        END {
+            print ""
+            for (k in seen) {
+                split(k, f, "|")
+                if (!(f[1] in pairs)) { pairs[f[1]] = f[2] "/" f[3]; n[f[1]] = 1 }
+                else if (pairs[f[1]] != f[2] "/" f[3]) n[f[1]]++
+            }
+            for (r in n)
+                if (n[r] > 1) {
+                    print "MISMATCH: release " r " pairs with more than one version/extras combination"
+                    bad = 1
+                }
+            if (!bad)
+                print "Every release pairs with exactly one label version and one extras element."
+        }
+    ' "$@"
+}
+check6 build.sh
+
+# The control: the historical defect, and a build call with no
+# output= of its own. It must print one MISMATCH for bullseye and
+# one UNPAIRED; a clean verdict here means the awk has stopped
+# matching build.sh's shape, and its clean verdict above means
+# nothing.
+printf '%s\n' \
+    '    output="/srv/sf-images/output/debian:11/debian-11.qcow2"' \
+    '    build "${output}" bullseye 3 "utilities debian-old-extras debian"' \
+    '    output="/srv/sf-images/output/debian:12/debian-12.qcow2"' \
+    '    build "${output}" bullseye 3 "utilities debian-12-extras debian"' \
+    '    build "${output}" bookworm 3 "utilities debian-12-extras debian"' | \
+    check6 -
 ```
 
 Read the printed table as well as the verdict. The invariant
@@ -266,12 +302,23 @@ build runs.
 # order of the lines is not the order of execution, so a function
 # reading a variable its caller sets per call is correct and
 # would be a false positive. trap bodies are skipped for the same
-# reason. Shipped scripts only -- a test fixture's heredoc is not
-# this defect.
-for f in build.sh $(git diff --name-only --diff-filter=d \
-        "${AUDIT_RANGE:-origin/develop...HEAD}" \
-        -- 'tools/*.sh' ':(exclude)tools/test-*.sh'); do
-    awk -v F="${f}" '
+# reason. So are heredoc bodies, which are another language --
+# build.sh's Loki shipper is Python at column zero, and its
+# data=payload would otherwise read as a shell assignment -- and
+# comment lines, where a $name is prose. A heredoc is recognised
+# by its opener even on an indented line, which is where
+# build.sh's is. Shipped scripts only -- a test fixture's heredoc
+# is not this defect. It reports nothing today, so any output is
+# the change's.
+check7() {
+    awk -v F="$1" '
+        in_doc { if ($0 ~ ("^\t*" term "$")) in_doc = 0; next }
+        /^[ \t]*#/ { next }
+        !/\(\(/ && match($0, /(^|[^<])<<-?[ \t]*["\047]?[A-Za-z_][A-Za-z0-9_]*/) {
+            term = substr($0, RSTART, RLENGTH)
+            sub(/^[^<]*<<-?[ \t]*["\047]?/, "", term)
+            in_doc = FNR
+        }
         /^[ \t]/ || /^[ \t]*trap / { next }
         {
             s = $0
@@ -288,34 +335,79 @@ for f in build.sh $(git diff --name-only --diff-filter=d \
             }
         }
         END {
+            if (in_doc)
+                printf "%s: heredoc opened at line %d is never closed by %s; nothing after it was read\n", \
+                    F, in_doc, term
             for (n in asgn)
                 if ((n in ref) && ref[n] < asgn[n])
                     printf "%s: %s is used at line %d and first assigned at line %d\n", \
                         F, n, ref[n], asgn[n]
         }
-    ' "${f}"
+    ' "$1"
+}
+for f in build.sh $(git diff --name-only --diff-filter=d \
+        "${AUDIT_RANGE:-origin/develop...HEAD}" \
+        -- 'tools/*.sh' ':(exclude)tools/test-*.sh'); do
+    check7 "${f}"
 done
+
+# The control: the #22 shape, then a heredoc body and a comment
+# that each mention a variable assigned further down. It must
+# report BAR used at line 1 and first assigned at line 2, and
+# nothing else: a report of late or patch means the heredoc or
+# the comment is being read as shell.
+control="$(mktemp -d)"
+printf '%s\n' \
+    'export FOO="${BAR}/push"' \
+    'BAR=1' \
+    '    python3 << "PYEOF" || true' \
+    'print("$late")' \
+    'PYEOF' \
+    '# a comment that mentions $patch' \
+    'late=1' \
+    'patch=1' > "${control:?mktemp failed}/control.sh"
+check7 "${control}/control.sh"
+rm -rf "${control:?}"
 
 # 8. A sudo invocation that assumes an environment variable
 # survives into it. sudo resets the environment, so every
 # variable build.sh reads has to be named in --preserve-env or
 # it is simply absent, and absent is not an error: with no
 # publish target a publishing run refuses, and with no Loki URL
-# the run ships nothing and says so once. The first command lists
-# every variable build.sh reads from the environment and the
-# second every sudo invocation in the repository outside the
+# the run ships nothing and says so once. The first three
+# commands list what build.sh needs from the environment and the
+# fourth every sudo invocation in the repository outside the
 # plans; compare them by hand. A --no-push build legitimately
 # needs none of them. This file is excluded because a runbook
 # describing the check is not an invocation of it.
+#
+# The first is the naming convention: SF_IMAGES_*, plus RSYNC_RSH,
+# which build.sh never reads -- rsync does -- so only a name can
+# find it. The convention is written down nowhere, so the second
+# finds candidates without it: every upper-case name build.sh
+# reads and never assigns. Today that is the three SF_IMAGES_
+# names plus bash's own BASH_COMMAND, LINENO and PIPESTATUS, and
+# a name outside both lists is the finding. The third covers what
+# the second subtracts, a name assigned from itself -- X="${X:-d}"
+# reads X from the environment even though the file assigns it.
+# Today it prints line 241, where LOKI_URL is handed to the Loki
+# shipper's environment, which is not an environment read.
 grep -oE 'SF_IMAGES_[A-Z_]+|RSYNC_RSH' build.sh | sort -u
+comm -23 \
+    <(grep -oE '\$\{?[A-Z_][A-Z0-9_]*' build.sh | tr -d '${' | sort -u) \
+    <(grep -oE '(^|[^A-Za-z0-9_])[A-Z_][A-Z0-9_]*=' build.sh | \
+        grep -oE '[A-Z_][A-Z0-9_]*' | sort -u)
+grep -nE '(^|[^A-Za-z0-9_])([A-Z_][A-Z0-9_]*)="?\$\{?\2([^A-Za-z0-9_]|$)' build.sh
 grep -rn --include='*.sh' --include='*.yml' --include='*.md' \
     --exclude-dir=plans --exclude=PUSH-AUDIT.md \
     -E '(^|[^a-z])sudo ' .
 
 # Added sudo lines that preserve nothing, which is the shape to
-# look at first.
+# look at first. The optional group lets sudo be the first thing
+# on the added line, which is what a top-level script line or a
+# README command looks like.
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" | \
-    grep -nE '^\+.*[^a-z]sudo ' | grep -v -- '--preserve-env'
+    grep -nE '^\+(.*[^a-z])?sudo ' | grep -v -- '--preserve-env'
 ```
 
 ### 9 to 13: the workflow and the secrets
@@ -327,14 +419,27 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" | \
 # build.sh as root on a self-hosted VM whose runner holds a key
 # reaching every node in the CI mesh, so code a fork can get onto
 # one reaches the whole mesh. It is dispatch-only, which means
-# only someone with write access can start it. The second command
-# is the one to believe: the whole file, not just the diff,
-# because a trigger that was already there is just as wrong.
-grep -nE '^[[:space:]]*(push|pull_request|pull_request_target|schedule):' \
-    .github/workflows/image-build.yml
+# only someone with write access can start it. The first command
+# is the one to believe: it parses the whole file, not just the
+# diff, because a trigger that was already there is just as wrong,
+# and it reads the trigger set as YAML rather than as text, so
+# on: push, on: [push, workflow_dispatch] and a one-line mapping
+# are all the same answer. It prints workflow_dispatch alone
+# today. PyYAML reads the bare key on as the boolean true, which
+# is why both are looked up. The diff grep shows where a trigger
+# came in.
+"${PYTHON}" -I -c '
+import sys, yaml
+doc = yaml.safe_load(open(sys.argv[1]))
+on = doc.get("on", doc.get(True))
+names = sorted([on] if isinstance(on, str) else on)
+print("triggers:", " ".join(names))
+if names != ["workflow_dispatch"]:
+    print("FORBIDDEN: image-build.yml must be triggered by workflow_dispatch alone")
+' .github/workflows/image-build.yml
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
     -- '.github/workflows/image-build.yml' | \
-    grep -nE '^\+[[:space:]]*(push|pull_request|pull_request_target|schedule):'
+    grep -nE '^\+([[:space:]]*(-[[:space:]]+)?(push|pull_request|pull_request_target|schedule)\b|on:)'
 
 # 10. Which job in image-build.yml is granted issues:. The
 # answer today is one job, report-build-failures, which runs on a
@@ -344,12 +449,19 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # issue-writing token must not be reachable from it. The workflow
 # grants contents: read at the top level and that job overrides
 # it, so a grant that moves up to the top level reaches the build
-# job too.
-awk '/^  [a-z][a-z0-9_-]*:/ { job = $1 }
-     /^[[:space:]]+issues:/ { printf "%s line %d: job %s %s\n", FILENAME, FNR, job, $0 }' \
+# job too. The awk names the top-level section a grant sits in as
+# well as the job, so a grant under the top-level permissions:
+# reads as "(top level)" rather than as whichever indented key
+# came last; write-all is reported too, being every grant at
+# once. It prints one line today: jobs, report-build-failures.
+awk '/^[a-z]/ { section = $1; sub(/:.*/, "", section); job = "(top level)" }
+     /^  [a-z][a-z0-9_-]*:/ && section == "jobs" { job = $1; sub(/:$/, "", job) }
+     /^[[:space:]]*issues:/ || /permissions:[[:space:]]*write-all/ {
+         printf "%s line %d: %s, job %s: %s\n", FILENAME, FNR, section, job, $0
+     }' \
     .github/workflows/image-build.yml
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- '.github/workflows/*.yml' | \
-    grep -nE '^\+[[:space:]]*(issues|contents|actions|pull-requests|packages|id-token):'
+    grep -nE '^\+[[:space:]]*(issues|contents|actions|pull-requests|packages|id-token|permissions):'
 
 # 11. set -x, or an echo of a secret, anywhere near the
 # publishing credentials. tools/publish-credentials.sh writes a
@@ -378,9 +490,11 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # it cannot be complete, because a private name looks like any
 # other string. This file is excluded from both because the
 # second pattern names examples and would otherwise match
-# itself; gitleaks below still reads it.
+# itself; gitleaks below still reads it. The optional group in
+# the first pattern is what lets an address be the first thing on
+# the added line.
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- ':(exclude)PUSH-AUDIT.md' | \
-    grep -nE '^\+.*(^|[^0-9.])(10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3})'
+    grep -nE '^\+(.*[^0-9.])?(10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3})'
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- ':(exclude)PUSH-AUDIT.md' | \
     grep -niE '^\+.*([a-z0-9-]+\.(home|lan|internal|local|localdomain)\b|\bstillhq\.com\b|\bsfyow\b|\bsfcbr\b)'
 
@@ -403,9 +517,9 @@ gitleaks detect --source . --log-opts=HEAD --redact --verbose --no-banner
 
 control="$(mktemp -d)"
 printf 'aws_access_key_id = %s%s\n' 'AKIA' 'IOSFODNN7EXAMPLE' \
-    > "${control}/control.txt"
+    > "${control:?mktemp failed}/control.txt"
 gitleaks detect --no-git --source "${control}" --redact --no-banner
-rm -rf "${control}"
+rm -rf "${control:?}"
 ```
 
 Where the host has no `gitleaks` -- it is packaged from Debian 13
@@ -449,10 +563,12 @@ git diff --name-only -z --diff-filter=d \
 # one per block. That is the useful part -- a hit here is where
 # check 6 and check 15 look at the same line -- so read what the
 # long line is rather than counting them. A new long line that is
-# not one of those should wrap.
+# not one of those should wrap. The second grep drops the diff's
+# own +++ header lines, rather than refusing every added line
+# that starts with a plus.
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
     -- 'build.sh' 'tools/*.sh' 'elements/*' | \
-    grep -nE '^\+[^+].{120,}'
+    grep -nE '^\+.{121,}' | grep -vE '^[0-9]+:\+\+\+ (b/|/dev/null)'
 
 # 16. TODO / FIXME / HACK / XXX, and any new suppression of any
 # kind -- a shellcheck disable, an actionlint ignore, an
@@ -479,13 +595,16 @@ git diff --name-only "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # published images that cannot be rebuilt as they were. The
 # label path is how an image gets published under a name: output
 # path, outdir, label, and the destination they are joined into.
+# The optional group lets a name be the first thing on the
+# changed line, which is where a function definition sits.
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- 'build.sh' | \
-    grep -nE '^[-+][^-+].*(prune_published|publish_image|keepers|sorted|saw_latest|start=|--delete|latest\.qcow2|publish_target|/srv/sf-images/output)'
+    grep -nE '^[-+]([^-+].*)?(prune_published|publish_image|keepers|sorted|saw_latest|start=|--delete|latest\.qcow2|publish_target|/srv/sf-images/output)'
 ```
 
 Exit condition: wave 1 passes when `pre-commit` and
-`tools/run-tests.sh` are clean, checks 3, 4, 6, 9 and 10 report
-what they report today, and every grep has either no hits or
+`tools/run-tests.sh` are clean, checks 3, 4, 6, 7, 9 and 10
+report what they report today, the controls in checks 6, 7 and
+13 report the defect they plant, and every grep has either no hits or
 hits the management session has looked at and accepted. The
 greps report; they do not block.
 
@@ -692,12 +811,16 @@ canonical copy lives in shakenfist/development at
 
 The grep for this one, adapted to shell and YAML, with markdown
 and the plans directory excluded because a plan citing itself is
-its job:
+its job. `<RANGE>` is a placeholder, not an expansion: the
+management session writes the concrete range in before handing
+this brief over, so a brief passed on unsubstituted fails at the
+shell rather than diffing against a default and reading clean.
+Any command added to a wave 2 brief follows the same convention.
 
 ```
-git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
+git diff <RANGE> \
     -- ':(exclude)*.md' ':(exclude,glob)docs/**/plans/**' | \
-    grep -niE '^\+[^+].*(\bphases?\s+[0-9]+[a-z]*\b|\bphase-[0-9]+\b|\bdecisions?\s+[0-9]+\b|\bsteps?\s+[0-9]+[a-z]+\b|PLAN-[A-Za-z0-9._-]+\.md)'
+    grep -niE '^\+([^+].*)?(\bphases?\s+[0-9]+[a-z]*\b|\bphase-[0-9]+\b|\bdecisions?\s+[0-9]+\b|\bsteps?\s+[0-9]+[a-z]+\b|PLAN-[A-Za-z0-9._-]+\.md)'
 ```
 
 A hit is a candidate, not a verdict. `build.sh`'s comments today

@@ -84,6 +84,17 @@ renovate configuration, no tests, and its default branch is
 shellcheck findings, including a dead `if [ $? -gt 0 ]` at
 `build.sh:215` that follows a redirect and can never fire.
 
+**Every sentence of that paragraph is now spent, noted 2026-11-28 by
+Phase 6's survey.** It is left standing because it is what the plan was
+written against, and the phases that answered it are easier to read
+against the state they found. As of `origin/develop` at 4444246: the
+repository has `.github/`, `.pre-commit-config.yaml`, `docs/`, renovate
+and a test suite (#20, Phase 5); the default branch is `develop`
+(d927bd5, #53); and `shellcheck -x build.sh` reports nothing (4151831,
+#42). The repository is still on the excluded list, scoped to
+`eol-distro` alone -- that one is somebody else's decision and is
+recorded under Phase 5's *Deferred*.
+
 ## Mission and problem statement
 
 Make a failed or missing image build visible within a day, and
@@ -281,8 +292,9 @@ for this repository allows.
 | 2. Move the build mechanism ([phase file](PLAN-image-build-modernisation-phase-02-move-the-build.md)) | da7683b (#23), 65deaf6 (#27), 76d080a (#34) | Complete |
 | 3. Failure files an issue | b04af56 (#40) | Complete |
 | 4. Freshness watchdog | acccd2b (#5) | Complete |
-| 5. Repository standards | a75db0b (#20) | In progress |
-| 6. Push audit | | In progress |
+| 5. Repository standards | a75db0b (#20), 4151831 (#42), 77d8e76 (#43) | Complete |
+| 6. A pre-push audit runbook | | In progress |
+| 7. Push audit | | Not started |
 
 Phases 1 and 4 are deliberately ordered before and independent of
 Phase 2. Both are worth having even if the mechanism question is
@@ -621,7 +633,7 @@ production. *Who checks:* `ci.yml` on every pull request.
 **R3. The issue token could be abused from the build job.** It is
 not reachable: `issues: write` is on the hosted follow-on job only,
 never on the root-running build job (D1, D5). *Who checks:* the push
-audit, Phase 6, under checklist item 3.
+audit, Phase 7, under checklist item 3.
 
 **R4. A GitHub API change to the jobs payload.** *Mitigation:* the
 reconcile test drives a fixed jobs-JSON fixture, so a parse the tool
@@ -632,19 +644,19 @@ as a failure, which fails safe (an extra issue, not a missed one).
 
 Each item is something to run.
 
-- [ ] `tools/run-tests.sh` passes, including
+- [x] `tools/run-tests.sh` passes, including
       `tools/test-build-failure-issue.sh`, and the 3a commit message
       records each guard shown failing with the guard reverted.
-- [ ] `grep -nE '^\s+(pull_request|pull_request_target|push|schedule):'
+- [x] `grep -nE '^\s+(pull_request|pull_request_target|push|schedule):'
       .github/workflows/image-build.yml` prints nothing.
-- [ ] `grep -n 'issues: write' .github/workflows/image-build.yml`
+- [x] `grep -n 'issues: write' .github/workflows/image-build.yml`
       shows it on the reporting job only, and `grep -n 'issues:'`
       shows no grant on `build` or `list`.
-- [ ] `pre-commit run --all-files` passes, including `actionlint`.
-- [ ] A `master` dispatch with `publish: true` and
+- [x] `pre-commit run --all-files` passes, including `actionlint`.
+- [x] A `master` dispatch with `publish: true` and
       `images: "debian:13 nosuch:image"` leaves exactly one open
       `build-failure:nosuch:image` issue and none for debian:13 (3d).
-- [ ] A following `master` dispatch building only debian:13 does not
+- [x] A following `master` dispatch building only debian:13 does not
       close or comment that issue (3d step 3).
 
 #### Back brief
@@ -804,15 +816,17 @@ decides.
 
 ### Phase 5. Repository standards
 
-Status: In progress
+Status: Complete
 Effort: medium. Model: sonnet. The one code step (5a) runs at high
 effort on opus, because it edits `build.sh` -- the live build system
 every image the fleet boots comes from -- where a wrongly-quoted
 expansion is a silent build break, not a lint nit. Planned 2026-11-05.
 Merged: a75db0b (#20), which landed most of this phase from the
-fleet consistency work rather than from this plan.
-Depends on: nothing outstanding. Phase 6 (push audit) reads this
-phase's landing, so it waits on this.
+fleet consistency work rather than from this plan; then 4151831 (#42),
+the shellcheck cleanup this phase planned, and 77d8e76 (#43), its
+follow-up.
+Depends on: nothing outstanding. Phase 6 (the pre-push audit
+runbook) reads this phase's landing, so it waits on this.
 
 Close the gap between this repository and the rest of the fleet.
 
@@ -922,6 +936,18 @@ so it is safe to run before merge.
   change and let the conductor deploy; then dispatch
   `image-build.yml` on `develop` with `publish: false` and
   `images: debian:13` to confirm the environment is granted.
+
+  **Landed 2026-11-13 as d927bd5 (#53).** The rename went through as
+  described. `master` no longer exists on the remote at all, so a clone
+  that has not pruned carries a stale `origin/master` and a stale
+  `origin/HEAD`; `git fetch --prune && git remote set-head origin -a`
+  is the fix, and `origin/master` resolving to something is not evidence
+  that the branch is there. Every workflow, every document and the
+  `images-publish` environment policy now name `develop`, which is why
+  Phase 7 reads its diff ranges against `origin/develop`. The landing is
+  in Phase 7's audit range: it is this plan's own deferred item, it
+  edited the gate that decides whether an image publishes at all, and
+  two of the three things it had to change were outside the diff.
 * **Widening `REPO_OVERRIDES['images']` beyond `eol-distro`.** This is
   shakenfist/development's decision 6.5 to revisit, external to this
   repository; nothing here can settle it.
@@ -969,15 +995,15 @@ path.
 
 Each item is something to run.
 
-- [ ] The pinned `shellcheck -x build.sh` reports zero findings.
-- [ ] `.pre-commit-config.yaml`'s shellcheck hook `files:` matches
+- [x] The pinned `shellcheck -x build.sh` reports zero findings.
+- [x] `.pre-commit-config.yaml`'s shellcheck hook `files:` matches
       `build.sh` and still `tools/`, and matches no `elements/` path;
       `pre-commit run shellcheck --all-files` passes.
-- [ ] Every `# shellcheck disable` added to `build.sh` carries a reason
+- [x] Every `# shellcheck disable` added to `build.sh` carries a reason
       comment; `grep -n 'shellcheck disable' build.sh` shows only
       reasoned suppressions.
-- [ ] `tools/run-tests.sh` passes and `bash -n build.sh` is clean.
-- [ ] A `publish: false` branch dispatch building `debian:13 rocky:9`
+- [x] `tools/run-tests.sh` passes and `bash -n build.sh` is clean.
+- [x] A `publish: false` branch dispatch building `debian:13 rocky:9`
       finishes with both legs `success` (5b), run URL recorded.
 
 #### Back brief
@@ -1029,9 +1055,357 @@ reviewed and committed it.
   mutation-checked against the glued space, a copy-pasted output
   directory, and a dropped agent argument.
 
-### Phase 6. Push audit
+### Phase 6. A pre-push audit runbook
 
 Status: In progress
+Effort: high. Model: opus for 6a, which writes the runbook; sonnet
+for 6b and 6c, which are mechanical. Review effort: high -- a runbook
+that asks the wrong questions is a check that passes while the defect
+ships, and nothing downstream catches that. Planned 2026-11-28.
+Depends on: Phase 5, landed. Phase 7 runs what this phase writes, so
+it waits on this.
+
+Write `PUSH-AUDIT.md` for this repository, so that Phase 7 runs a
+runbook rather than invoking the shared block's carve-out.
+
+The carve-out would be honest: a repository with no runbook still
+carries the phase, says the runbook is absent, and records what it
+did instead. But this repository publishes the guest and runner base
+images the fleet boots, and what its one audit actually found --
+seven findings, every one in a path that reports a failure rather
+than one that causes it, and every one failing quiet -- is what a
+runbook asks about and a five-item checklist floor does not.
+shakenfist/development#232 is the open proposal for this file and
+states the blast radius: an image published under a name it does not
+match, or publishing stopping without anyone noticing. That is the
+better outcome `PLAN-TEMPLATE.md` names, and it falls to this plan
+because this plan is what established that the repository needs one.
+
+Per this repository's convention (see `docs/plans/index.md`), this
+phase is a section of the master plan rather than a separate file.
+Phase 2 is the single exception, because it was large and spanned
+33fl; this phase is neither.
+
+#### Scope
+
+In scope:
+
+* `PUSH-AUDIT.md` at the repository root: how to use it, the
+  `AUDIT_RANGE` rules, a wave of mechanical checks, a wave of
+  sub-agent review briefs, and a management-session checklist.
+* The ten shared blocks the fleet's `push-audit` criterion requires,
+  embedded verbatim at their current canonical versions.
+* One line in `AGENTS.md` naming the file and saying when to run it.
+  That is the surface the criterion checks, and it is what the fleet
+  found missing when the runbook went untriggered for months.
+* `PLAN-TEMPLATE.md`'s local note, which currently tells the next
+  plan author that there is no runbook here. The note asks for this
+  itself; see the survey.
+
+Out of scope:
+
+* **Running the audit.** That is Phase 7, and the split is the point:
+  this phase's own diff then sits inside the range Phase 7 reads. A
+  runbook that exempts its own landing is the first thing it should
+  have caught.
+* **Fixing anything the briefs would find.** Phase 7's findings pull
+  request carries that, per the shared block.
+* **Widening `REPO_OVERRIDES['images']` beyond `eol-distro`.** That
+  is shakenfist/development's decision 6.5 and cannot be settled
+  here. D7 states what it costs.
+* **Runbooks for shakenfist/private-ci and Mach33Labs/33fl**, the
+  other two thirds of development#232. Each wants its own blast
+  radius, and borrowing is what the block forbids.
+* **Any change to `build.sh`, `elements/`, `tools/` or the
+  workflows.** This phase adds one document and edits two others; no
+  executable line of this repository changes.
+
+#### What the survey found
+
+Surveyed 2026-11-28 against `origin/develop` at 4444246.
+
+* **The default branch is `develop`, and finding that out was the
+  survey's first result.** Phase 5's deferred `master` versus
+  `develop` item landed on 2026-11-13 as d927bd5 (#53), and `master`
+  is gone from the remote entirely. A clone that had not pruned still
+  answered to `origin/master`, ten commits behind, with `origin/HEAD`
+  pointing at it -- so an unpruned clone reads as a repository whose
+  default branch is `master` and whose plan is four pull requests less
+  far along than it is. Recorded under Phase 5's *Deferred*, where the
+  item lives. Every range in Phase 7 reads against `origin/develop`.
+* **Phase 5's own record was three things short**, closed out in this
+  phase's first commit: the `Merged` cell named only a75db0b (#20),
+  the consistency work that landed most of the phase, and not
+  4151831 (#42) or 77d8e76 (#43), which are what the phase actually
+  planned and shipped; its five definition-of-done items were
+  unticked although its execution notes said all of them passed; and
+  Phase 3's six items were unticked too, from a close-out that set
+  the status and the merge commit and stopped there. All eleven were
+  re-checked against the tree rather than taken from the prose:
+  `shellcheck -x build.sh` reports nothing under the pinned 0.11.0.1,
+  the hook's `files:` is `^(tools/.*|build\.sh)$`, both
+  `# shellcheck disable` lines carry a reason, `tools/run-tests.sh`
+  passes, `image-build.yml` has no `push`, `pull_request` or
+  `schedule` trigger, and `issues: write` appears once, on the
+  reporting job. **Corrected 2026-11-28 by 6a:** this bullet first
+  said the suite "passes 24 tests". It is ten suites and 190 checks;
+  24 is `tools/test-verify-release.sh`'s own count, which is the last
+  line the run prints, and reading the tail of the output as the
+  total is how it got in. `tools/run-tests.sh` is also not a
+  pre-commit hook -- `ci.yml` runs it as a job of its own -- so a
+  clean `pre-commit` says nothing about it.
+* **`PUSH-AUDIT.md` does not exist here**, which is the one claim
+  Phase 7's section made about this file and it holds.
+* **The criterion is a written specification, not a matter of
+  taste.** `shakenfist/development/docs/audits/push-audit.md` says
+  the file must be named `PUSH-AUDIT.md`, must embed ten named shared
+  blocks verbatim and at their current versions, and must be
+  referenced from `AGENTS.md`. `PUSH_AUDIT_BLOCKS` in
+  `scripts/audit/checks/plans.py:259` is the list. Nine are at v1;
+  `source-file-size` is at v2, and `shakenfist/actions` still carries
+  v1 -- so copying a sibling's embedded block is how a repository
+  acquires a stale one.
+* **Nothing will audit this file once it exists.** `images` is scoped
+  to `only_checks: ['eol-distro']`
+  (`scripts/audit/repo.py:143`), so the `push-audit` criterion does
+  not read it, and block drift here will not be reported on a
+  schedule. See D7.
+* **The sibling runbooks are 690 to 820 lines and share a shape**
+  (`development`, `instar`, `ryll`, `shakenfist`, `actions`): a
+  how-to-use preamble, one `AUDIT_RANGE` variable, wave 1 mechanical,
+  wave 2 as four independent sub-agents, then a management checklist.
+  One carries a live defect worth not inheriting:
+  development#309 records that `git diff "${AUDIT_RANGE}" -- '<glob>'
+  --name-only` reads the flag as a pathspec and prints the whole
+  patch, because everything after `--` is a path.
+* **`build.sh` is 1179 lines**, which puts it inside
+  `source-file-size` v2's range where growth is itself raisable, and
+  this repository has not adopted `templates/source-size-ratchet/`,
+  so the auditor applies that by hand. The repository's only other
+  code is 3,171 lines of shell under `tools/`, 2,262 of them tests,
+  and inline `python3` in `build.sh`, `tools/image-matrix.sh` and
+  `tools/build-failure-issue.sh` -- which is what
+  `python-version-discipline` has to bite on here, there being no
+  Python files at all.
+* **`PLAN-TEMPLATE.md`'s local note asks to be removed by this
+  phase.** The paragraph after the shared block, at
+  `PLAN-TEMPLATE.md:258-266`, tells every future plan author in this
+  repository that there is no `PUSH-AUDIT.md` and that the final phase
+  must therefore invoke the carve-out -- and ends "Creating
+  `PUSH-AUDIT.md` is itself a candidate phase for the plan that
+  removes this paragraph". So the note is part of this phase's diff,
+  not a follow-up: the moment the runbook lands, that note sends the
+  next planner to a carve-out they should not use. It is outside the
+  shared block's markers, so rewriting it does not touch canonical
+  wording. The sentence that stays is the list of three failure modes,
+  which is where D3 comes from.
+* **Phase 7's range list was stale and its status was wrong**, both
+  corrected in its own section as part of the planning commit: it
+  named three landings and "every Phase 2, 3 and 5 landing", missing
+  five, and it cut at #14 when 3423343 (#12) landed a week before the
+  interim run without being in it.
+
+Nothing else the Phase 7 section claims turned out to be false: the
+2026-10-08 interim run did cover #5, #6, #7, #8, #9 and #14
+(`shakenfist/development/docs/plans/PLAN-image-supply-chain.md:395-402`),
+#15 and #16 are closed, and the 60-day scheduled-workflow disable is
+recorded both under *Future work* and in a comment on the cron in
+`image-freshness.yml:25-30`.
+
+#### Decisions
+
+**D1. Write the runbook rather than invoking the carve-out.** The
+reasoning is above. The operator chose this on 2026-11-28 over the
+two alternatives: one phase that writes the runbook and runs the
+audit, and no runbook at all.
+
+**D2. The runbook is written for this repository, not adapted from a
+sibling.** The structure is copied -- two waves, one `AUDIT_RANGE`,
+four wave-2 agents, a management checklist -- because it is a shape
+that works and a reader who knows one knows them all. Every brief is
+written fresh. `development`'s is written for a repository whose
+defects break sixteen others quietly; this one is for a repository
+that publishes a 166GB site the fleet boots from, where the defect
+that matters is an image under a name it does not match and the
+failure mode that matters is silence.
+
+**D3. Three repository-specific question sets, named from defects
+that actually happened here.** A release codename paired with an
+element for a different release (three images built from bullseye
+while naming `debian-12-extras`, for two years). A variable exported
+before the value it interpolates is assigned (the `LOKI_URL` shape,
+#8 and #22). A `sudo` invocation that assumes an environment
+variable survives into it (#22). These are in the shared block's
+local note already; the runbook turns each into a check with a
+command.
+
+**D4. `AUDIT_RANGE`, defaulting to `origin/develop...HEAD`, and a
+`git fetch origin` before anything.** As the siblings do, and for the
+reason `development`'s preamble gives: `origin/develop` is itself a
+cached ref, so a stale clone widens the audit silently. Flags go
+before `--`, never after it, per development#309.
+
+**D5. Ten blocks, verbatim, copied from a named sha of
+shakenfist/development.** Not retyped, not re-wrapped, not
+summarised, and not copied from another repository's runbook. The
+plan records the sha so a later reader can tell a drifted block from
+a block that was current when it was embedded.
+
+**D6. The runbook lives at the repository root, not in `docs/`.**
+This repository's standing preference is that documentation goes in
+`docs/`. The criterion checks for a root-level `PUSH-AUDIT.md` by
+name and every repository in the fleet has it there, so moving it
+would fail the check it exists to satisfy. `AGENTS.md` carries the
+pointer, which is the discoverability the criterion actually tests.
+
+**D7. Do not widen the audit scope, and say so where it will be
+found.** Creating this file makes `push-audit` and
+`plan-history-in-source` non-vacuous for `images`, but
+`only_checks: ['eol-distro']` means neither is read. The honest
+consequence is that this runbook's blocks can go stale without
+anybody being told, and the only thing that will notice is the next
+push audit using it. So 6d comments on development#232 with what
+landed, rather than closing it: the issue covers three repositories
+and its scope question is the other half of the same decision.
+
+**D8. One line in `AGENTS.md`, saying when to run it.** The criterion
+is deliberately shallow and looks only for the filename, which is
+how eight repositories came to mention a runbook while one said when
+to use it. A filename alone passes the check and does not make the
+runbook run.
+
+#### Step plan
+
+PR E is this repository alone: 6a, 6b and 6c are one commit each,
+in sequence because all three write the same worktree.
+
+| Step | Effort | Model | Isolation | Brief for sub-agent |
+|------|--------|-------|-----------|---------------------|
+| 6a | high | opus | none | **Write `PUSH-AUDIT.md`: the prose, the wave 1 commands and the wave 2 briefs. Leave the ten shared blocks for 6b**, marking each with a one-line placeholder naming the block and the section it belongs in. Read first: `shakenfist/development/docs/audits/push-audit.md` (the specification), `shakenfist/development/PUSH-AUDIT.md` and `shakenfist/instar/PUSH-AUDIT.md` (the shape, not the content), the `plan-push-audit-phase` block in this repository's `PLAN-TEMPLATE.md:165-256`, with the local note that follows it to :268, and this repository: `build.sh` (1179 lines, the whole build system), `tools/` (seven tools and ten test scripts, driven by `tools/run-tests.sh`), `.github/workflows/image-build.yml` (conductor-dispatched, `environment: images-publish` on `develop`, publishes to the site) and `image-freshness.yml` (GitHub `schedule`, files issues), `.pre-commit-config.yaml` (shellcheck pinned at 0.11.0.1 over `tools/` and `build.sh`, actionlint, skillsaw, whitespace, check-yaml), `docs/nightly-build.md` and `AGENTS.md`. Structure: a how-to-use preamble that states this repository's blast radius in its own words (D2) and the `AUDIT_RANGE` rules (D4 -- `git fetch origin` first, default `origin/develop...HEAD`, a landed phase sets `<sha>^1..<sha>`, a direct landing sets `<first>^..<last>` **with the caret**); wave 1, every command runnable as written, with `--name-only` and every other flag **before** `--` (development#309); wave 2 as four independent sub-agent briefs (code quality, test review, documentation review, security review); a management-session checklist. Wave 1 must include, each with a comment saying what it is for: `pre-commit run --all-files` and `tools/run-tests.sh`; the pinned `shellcheck -x build.sh`; a new `# shellcheck disable` with no reason comment on the line above; the three D3 shapes -- a `build <output> <release>` dispatch line whose release does not match the extras element it is paired with, an `export` whose value interpolates a variable assigned later, and a `sudo` that assumes an environment variable survives; a trigger added to `image-build.yml` (`push`, `pull_request`, `pull_request_target` or `schedule` are forbidden by that file's header); `issues:` granted anywhere but the reporting job; `set -x` anywhere near `tools/publish-credentials.sh` or the secrets it writes; a private hostname or IP address entering the diff, **because this repository is public and #15 was exactly that**; touched files over 800 lines, with `build.sh` already at 1179 (`source-file-size` v2, applied by hand because this repository has not adopted the ratchet); and TODO/FIXME/HACK plus any new suppression. Wave 2's briefs are yours to write and are the judgement of this step: the code-quality brief carries `comment-proportion`, `source-file-size` and `plan-references-in-code`; the test brief carries `functional-test-coverage` and must name the lesson of #42 and #43 -- `shellcheck`, `bash -n` and the test suite all passed while 32 of `build.sh`'s 34 dispatch sites were exercised by nothing, so a change whose static checks are green has proved less than it looks; the documentation brief carries `readme-discipline`, `llm-doc-discipline`, `diagram-discipline` and `plan-phase-references`, and must say that `AGENTS.md` is 21 lines and `ARCHITECTURE.md` 78, so a diff that grows either is a finding until argued; the security brief carries `path-traversal-review` and `python-version-discipline`, and must say that this repository has no Python files, only inline `python3` in `build.sh`, `tools/image-matrix.sh` and `tools/build-failure-issue.sh`, so the block bites on those or is recorded as not applying. Add a question no sibling asks: **does a broken change publish nothing, or publish something wrong?** -- naming the stale-`temp.qcow2`-under-a-later-label finding from #22 as the shape, and the retention arithmetic that keeps the seven newest builds per image as the thing a wrong answer eats. Every wave-1 command must be run as written and its output reported, including the ones that find nothing. Verify: `pre-commit run --all-files`. Commit subject: `Write a pre-push audit runbook.` |
+| 6b | medium | sonnet | none | **Embed the ten required shared blocks verbatim** at the placeholders 6a left. Copy each from `shakenfist/development/templates/shared-blocks/<name>.md` in a checkout whose `git rev-parse HEAD` you record in the commit message (D5). The ten, in `PUSH_AUDIT_BLOCKS` order: `readme-discipline` v1, `llm-doc-discipline` v1, `diagram-discipline` v1, `comment-proportion` v1, `source-file-size` **v2**, `plan-references-in-code` v1, `plan-phase-references` v1, `path-traversal-review` v1, `python-version-discipline` v1, `functional-test-coverage` v1. Each canonical file already contains its own `<!-- shared-block: <name> v<N> -->` opening and `<!-- shared-block-end -->` closing marker, so the file's whole contents are the block: copy it byte for byte, do not re-wrap it to this file's margin, do not edit a word of it, and do not copy it from another repository's runbook -- `shakenfist/actions` carries `source-file-size` v1 and copying from there is how you acquire a stale block. Place each in the section 6a marked for it: the four documentation blocks in the documentation-review brief, `comment-proportion`, `source-file-size` and `plan-references-in-code` in the code-quality brief, `path-traversal-review` and `python-version-discipline` in the security brief, `functional-test-coverage` in the test brief. Each begin marker pairs with the first end marker after it, so no block may be nested inside another or left unclosed. Verify, and put the output in the commit message: for each of the ten, `awk '/^<!-- shared-block: <name> v/,/^<!-- shared-block-end -->/' PUSH-AUDIT.md` diffed against the canonical file is empty; `grep -c 'shared-block:' PUSH-AUDIT.md` is 10; no placeholder from 6a remains. Then `pre-commit run --all-files`, which includes the whitespace hooks -- if a hook wants to change a line inside an embedded block, stop and report rather than letting it, because the block must stay verbatim. Commit subject: `Embed the required shared blocks.` |
+| 6c | medium | sonnet | none | **Point `AGENTS.md` at the runbook, and retire `PLAN-TEMPLATE.md`'s "there is no `PUSH-AUDIT.md`" note.** First the `AGENTS.md` reference, and say when to run it (D8). `AGENTS.md` is 21 lines and is loaded into every session, so this is one or two lines, in the *Where to look* list or just above it: name `PUSH-AUDIT.md`, say it is the checks to run before pushing a branch, and say that a plan's push-audit phase runs it over the plan's whole accumulated diff. Do not summarise the runbook; the file is the content and `AGENTS.md` is the pointer. Then rewrite the local note at `PLAN-TEMPLATE.md:258-266` -- the paragraph beginning "**In this repository.**", which sits *after* `<!-- shared-block-end -->` and is this repository's own prose, not canonical wording: **do not touch anything between the block markers.** It currently says there is no `PUSH-AUDIT.md`, that the final phase must say the runbook is absent and what it did instead, and that creating one "is itself a candidate phase for the plan that removes this paragraph". Replace it with a note that the runbook exists, that a push-audit phase runs it, and -- keeping the sentence that still earns its place -- that the three failure modes this repository actually has are the questions the runbook asks about and the ones a plan should check its own phases against: a hardcoded release codename that does not match the element it is paired with, a variable exported before the value it depends on is assigned, and a `sudo` call that assumes an environment variable survives into it. Keep the sentence after it about the default branch being `develop`. Then check the other three and change nothing without a reason you can state: `ARCHITECTURE.md` describes the build pipeline and the element system, and this phase changes neither, so it should not be touched; `README.md` is a pitch and gains no feature and no documentation link; `docs/` gains nothing, per D6. Verify: `grep -n 'PUSH-AUDIT' AGENTS.md` prints the reference, `wc -l AGENTS.md` is 23 or less, `grep -n 'There is no `PUSH-AUDIT.md`' PLAN-TEMPLATE.md` prints nothing, `diff <(git show origin/develop:PLAN-TEMPLATE.md | sed -n '165,256p') <(sed -n '/shared-block: plan-push-audit-phase/,/shared-block-end/p' PLAN-TEMPLATE.md)` is empty, `git diff --name-only` names exactly `AGENTS.md` and `PLAN-TEMPLATE.md`, and `pre-commit run --all-files` passes. Commit subject: `Point the repository at its push audit runbook.` |
+| 6d | -- | -- | management session | **Verify against the criterion, then stop.** (1) From a `shakenfist/development` checkout, run the `push-audit` criterion against this worktree directly -- `audit-check.py --repo-name images` will not do it, because `only_checks: ['eol-distro']` drops every other check, so instantiate the check: `PushAudit().run(repo)` from `scripts/audit/checks/plans.py` with a `Repo` pointing at the worktree. Record the verdict and, if it is not a pass, what it says. (2) Re-run the ten extraction diffs from 6b against the canonical files, so the verdict rests on something read twice. (3) With the operator's go-ahead to push and open PR E: push, and when it has merged, comment on shakenfist/development#232 saying that `images` now has a runbook, what its blast radius section says, and that `only_checks` still excludes the `push-audit` criterion so nothing audits it (D7). **Do not close #232** -- it covers three repositories and two are untouched. **Never write a bot trigger phrase in any issue or comment body**: the match is a substring anywhere in the body, backticks included, and two of them start workflows that push commits -- grep the body for `retest`, `re-review` and `recheck` before posting and again afterwards. (4) Record the outcome under an *Execution notes* heading here. Then stop; merging PR E stays with the operator, and Phase 7 is planned separately. |
+
+#### Risks and mitigations
+
+**R1. The runbook asks a sibling's questions rather than this
+repository's.** The failure is invisible: the audit runs, reports
+clean, and never looked at the thing that breaks here. *Mitigation:*
+D2 and D3 name what the questions must come from -- three defects
+this repository actually had -- and the back brief gates the section
+inventory before 6a writes 700 lines. *Who checks:* the operator at
+the back brief, and the management session reviewing 6a's diff
+against the three D3 shapes.
+
+**R2. A block is embedded stale or re-wrapped.** The hooks in
+`.pre-commit-config.yaml` rewrite trailing whitespace and end-of-file
+newlines, and a block that has been touched by one of them is drifted
+even though it reads identically. *Mitigation:* 6b's per-block
+extraction diff, repeated in 6d, and the instruction to stop rather
+than let a hook edit inside a block. *Who checks:* 6b reports the ten
+diffs in its commit message, 6d runs them again.
+
+**R3. The runbook ships commands that do not run.** A wave-1 check
+that is wrong is worse than one that is missing: it reports clean.
+development#309 is a live example in the fleet -- a flag after `--`
+read as a pathspec, printing 278 lines of patch where a file list was
+intended. *Mitigation:* 6a runs every wave-1 command as written, over
+a real range, and reports the output including the empty ones; the
+definition of done repeats that over one of Phase 7's own ranges.
+*Who checks:* the management session, against 6a's reported output.
+
+**R4. The phase grows into Phase 7.** Writing a check invites running
+it, and running it invites fixing what it finds. *Mitigation:* the
+Scope section says what is out, and the verification below is
+satisfiable without auditing anything: 6a's commands are run over one
+range to prove they execute, not to produce findings. A finding
+noticed in passing is recorded in Phase 7's section, not fixed here.
+*Who checks:* the management session at each commit.
+
+**R5. Nothing keeps the runbook current.** D7's consequence: the
+blocks can go stale unobserved. *Mitigation:* none available in this
+repository -- the scope decision is shakenfist/development's. What
+this phase does instead is 6d's comment on #232, so the gap is
+written down where the decision gets made rather than discovered by
+the next auditor. *Who checks:* nobody, which is the honest answer
+and is why it is recorded.
+
+#### Verification and definition of done
+
+Each item is something to run.
+
+- [ ] `PUSH-AUDIT.md` exists at the repository root and is the only
+      pre-push audit file; `ls PUSH-TEMPLATE.md` fails.
+- [ ] For each of the ten blocks in `PUSH_AUDIT_BLOCKS`, the span
+      between its markers in `PUSH-AUDIT.md` diffs empty against
+      `templates/shared-blocks/<name>.md` in the recorded
+      `shakenfist/development` checkout, and `source-file-size` is
+      the v2 marker.
+- [ ] `grep -c 'shared-block:' PUSH-AUDIT.md` is 10 and
+      `grep -c 'shared-block-end' PUSH-AUDIT.md` is 10.
+- [ ] `PushAudit().run()` against this worktree reports a pass, with
+      its output recorded in the execution notes.
+- [ ] `grep -n 'PUSH-AUDIT' AGENTS.md` prints the reference, and
+      `AGENTS.md` is 23 lines or fewer.
+- [ ] `PLAN-TEMPLATE.md` no longer says there is no `PUSH-AUDIT.md`
+      here, and its `plan-push-audit-phase` block is byte for byte
+      what `origin/develop` carries -- only the local note after the
+      end marker changed.
+- [ ] `grep -n ' -- .*--name-only\| -- .*--stat' PUSH-AUDIT.md`
+      prints nothing: no flag sits after a `--`.
+- [ ] `grep -c 'origin/master\|refs/heads/master' PUSH-AUDIT.md` is
+      0, and the `AUDIT_RANGE` default names `origin/develop`.
+- [ ] Every wave-1 command runs as written against
+      `AUDIT_RANGE=4151831^1..4151831` -- Phase 5's landing, chosen
+      because it is the one that touched `build.sh` and the hook
+      config (it touched this plan file too, which the first draft of
+      this item wrongly said it did not) -- with its output recorded,
+      including the commands that find nothing.
+- [ ] `pre-commit run --all-files` and `tools/run-tests.sh` pass.
+- [ ] `git diff --name-only origin/develop...HEAD` names exactly
+      `PUSH-AUDIT.md`, `AGENTS.md`, `PLAN-TEMPLATE.md` and
+      `docs/plans/PLAN-image-build-modernisation.md`.
+- [ ] A comment on shakenfist/development#232 records what landed and
+      that `only_checks` still excludes the criterion; #232 is still
+      open.
+
+#### Back brief
+
+Before executing, back brief the operator. One gate, because 6a is
+cheap to propose and expensive to redo:
+
+* **Before 6a writes anything,** put up the section inventory -- the
+  wave-1 check list and the four wave-2 brief titles, one line each
+  -- and the sentence stating this repository's blast radius, and get
+  agreement. A 700-line runbook whose questions are wrong is a
+  rewrite, not an edit.
+* Confirm D6 (the file at the root rather than in `docs/`, against
+  the repository's usual preference) and D7 (creating a runbook that
+  nothing will audit, and commenting on #232 rather than closing it).
+
+#### Execution notes
+
+**2026-11-28 (AEDT), back brief.** The operator approved the section
+inventory before 6a wrote anything, as the back brief requires: the
+eighteen wave-1 checks and the four wave-2 brief titles as put up, and
+the blast-radius sentence. He also confirmed D6, keeping
+`PUSH-AUDIT.md` at the repository root against this repository's usual
+preference for `docs/`, because the criterion checks for that name
+there; and D7, that 6d comments on shakenfist/development#232 and does
+not also propose widening `REPO_OVERRIDES['images']`, which stays that
+repository's decision.
+
+**6a corrected two claims this plan made.** Both are fixed above where
+they were written, rather than only here: the test suite's size, and
+which files Phase 5's landing touched. The first is the more useful
+mistake -- it came from reading the last line of `run-tests.sh`'s
+output as its total, which is exactly the shape of unobserved check
+the runbook's "every command's output is reported" rule exists to
+catch.
+
+### Phase 7. Push audit
+
+Status: Not started
 
 The audit was run on 2026-10-08 by the push audit phase of
 shakenfist/development's `PLAN-image-supply-chain.md`, over the
@@ -1059,23 +1433,48 @@ scheduled workflow after 60 days without a commit; it is recorded
 under future work below, and in a comment on the schedule.
 
 **That run was an interim audit, not this phase.** #16's fixes
-landed in 8a179b6 (#22) on 2026-10-24. The phase stays
-`In progress` because the push audit block requires it to be the
-last thing the plan does, over the whole plan's work, and Phases 2,
-3 and 5 had not started when it ran. The final audit therefore still
-has to read everything that landed after #14 -- 46ddb37 (#18),
-a75db0b (#20), 8a179b6 (#22) and every Phase 2, 3 and 5 landing --
-and can cite the 2026-10-08 run for #5 to #14 rather than repeat it.
+landed in 8a179b6 (#22) on 2026-10-24. The push audit block requires
+this phase to be the last thing the plan does, over the whole plan's
+work, and Phases 2, 3 and 5 had not started when the interim run
+happened, so it can cite that run for #5, #6, #7, #8, #9 and #14 and
+has to read everything else itself.
 
-Per the push audit shared block above. There is no `PUSH-AUDIT.md`
-in this repository, so this phase either creates one -- the better
-outcome -- or records its absence and says what was done instead.
+**The range list, corrected 2026-11-28 by Phase 6's survey.** The
+paragraph here used to name three merges and "every Phase 2, 3 and 5
+landing", which left out five landings and over-counted what the
+interim run covered. Enumerated from `gh pr list --state merged`
+against `origin/develop` at 4444246, the thirteen code-bearing
+landings this phase must read are 3423343 (#12), 46ddb37 (#18),
+a75db0b (#20), 8a179b6 (#22), da7683b (#23), abc3791 (#24),
+81b51e2 (#26), 65deaf6 (#27), 76d080a (#34), b04af56 (#40),
+4151831 (#42), 77d8e76 (#43) and d927bd5 (#53), plus whatever Phase 6
+lands. Three more are read thin: 39303ef (#3) and 6cfe4b7 (#4) touch
+only plan documents and `PLAN-TEMPLATE.md`, and are read for false
+factual claims alone; 576818b (#21) is `export-repo-config`'s own
+output and gets a one-line verdict. #12 predates the interim run by a
+week and was not in its list, so "everything after #14" was the wrong
+cut as well as an incomplete one.
+
+**The status was wrong, corrected 2026-11-28.** This phase read
+`In progress` from 2026-10-24, on the reasoning that #16's fixes had
+landed. They were another plan's phase-7 findings landing here, not
+work of this phase, and no work of this phase has begun, so it is
+`Not started`. A phase whose status says work is under way when none
+is, is the same class of defect as a `Merged` cell naming a pull
+request that landed something else.
+
+Per the push audit shared block above. **Phase 6 takes the first
+of the two options that block offers**, so by the time this phase
+runs there is a `PUSH-AUDIT.md` to run rather than an absence to
+record. If Phase 6 is abandoned, this phase falls back to the
+block's carve-out: the five-item checklist floor plus the three
+defect shapes named below.
 
 The audit reads the accumulated diff of every phase against
-`master`, not the diff of the last phase alone. Record each
+`origin/develop`, not the diff of the last phase alone. Record each
 phase's merge commit in the `Merged` column above as it lands;
-once merged, a diff against `master` is empty and the range is not
-reliably recoverable afterwards.
+once merged, a diff against the default branch is empty and the
+range is not reliably recoverable afterwards.
 
 Specific things for this repository's audit to look for, drawn
 from the three defects in the Situation section: a release codename

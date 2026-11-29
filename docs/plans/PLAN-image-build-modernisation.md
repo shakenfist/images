@@ -1486,32 +1486,39 @@ recorded here rather than cut, because the comments are what tell a
 later reader which of a check's blind spots were chosen.
 
 **Wave 1, run as written over `AUDIT_RANGE=4151831^1..4151831`** (Phase
-5's landing), in a clean shell with the round's fixes applied. This
-host has no packaged gitleaks, so check 13 ran the pinned
-`v8.16.0` container through a shim, and the documented fallback was
-run as well:
+5's landing). Re-run in full in the fourth round, on the final tree,
+because the third round had changed four of the checks the table was
+evidence for: the commands were extracted from the shipped fenced
+blocks rather than retyped, run in order in one shell, and the whole
+run captured to a log. Every row below is from that one run. This host
+has no packaged gitleaks, so check 13 ran the pinned `v8.16.0`
+container through a shim, and the documented fallback was run as well:
 
 | Check | Output |
 |---|---|
-| setup | 3 files changed, 282 insertions, 104 deletions (added in the second round; measured then) |
-| 1 | every pre-commit hook passed |
-| 2 | ten suites, 190 checks passed |
+| setup | `AUDIT_RANGE=4151831^1..4151831`, 3 files changed, 282 insertions, 104 deletions, 3 files |
+| 1 | all eight pre-commit hooks passed |
+| 2 | ten suites, 190 passed, 0 failed; `run-tests.sh exit: 0` |
 | 3 | nothing: no shellcheck finding on `build.sh`, no `tools/` script touched |
-| 4 | nothing: `build.sh` parses, and no element file was touched |
+| 4 | `build.sh` parses; `.pre-commit-config.yaml` named as having no shell shebang. The plan is excluded. The widened pathspec is why the `.yaml` is listed at all |
 | 5 | both new disables, each with its reason on the line above |
-| 6 | 34 rows, and "every release pairs with exactly one label version and one extras element"; the control printed `UNPAIRED` and `MISMATCH: release bullseye` |
-| 7 | nothing for `build.sh`; the control reported `BAR` and nothing else |
-| 8 | the convention grep: `RSYNC_RSH` and the three `SF_IMAGES_` names. The inventory: those three plus `BASH_COMMAND`, `LINENO` and `PIPESTATUS`. The self-assignment grep: `build.sh:241`. Then the sudo inventory, nine lines, with no added sudo lines |
+| 6 | 34 rows, and "every release pairs with one label version, and with one extras element per distro". The control printed `UNPAIRED`, `MULTIPLE`, `MISMATCH: release bullseye pairs with label versions 12 and 11` and `MISMATCH: distro debian release bullseye pairs with extras elements debian-12-extras and debian-old-extras`, and nothing for the two families sharing release 9 |
+| 7 | nothing for `build.sh`; the control reported `BAR` at lines 1 and 2 and nothing else -- no `late`, `patch` or `sneak` |
+| 8 | the convention grep: `RSYNC_RSH` and the three `SF_IMAGES_` names. The inventory: those three plus `BASH_COMMAND`, `LINENO` and `PIPESTATUS`. The self-assignment grep: `build.sh:241`. The sudo inventory, now `git grep`: the same nine lines, with no added sudo lines |
 | 9 | `triggers: workflow_dispatch`, and no added trigger lines |
-| 10 | `jobs, job report-build-failures`, and no added grants |
-| 11 | the two comments, no added lines |
-| 12 | nothing, both patterns |
-| 13 | 156 commits, no leaks; the control reported one leak |
-| 14 | `build.sh`, 1179 |
+| 10 | `jobs, job report-build-failures: issues: write`, and no added grants |
+| 11 | the two comments, plus `build.sh:708` and `733` -- the one legitimate pair, which is the new baseline. No added lines |
+| 12 | nothing from either pattern. The third command printed `NO PATTERN FILE`: this host has no `~/.sf-audit-private-names` yet, which is the recorded gap rather than a pass |
+| 13 | 159 commits, no leaks; the control reported one leak; `v8.16.0`. The fallback container scanned the same 159 |
+| 14 | `build.sh`, 1179. The plan is excluded, and this range does not touch `PUSH-AUDIT.md` |
 | 15 | ten dispatch lines, all `build "${output}"` calls |
 | 16 | no markers; the two new shellcheck disables |
 | 17 | nothing: this landing touched only this plan among the docs |
 | 18 | nothing |
+
+Blocks ending in a grep with no hits, and the two controls, exit
+non-zero by design; checks 6, 7 and 9 now do so on a finding as well,
+which the exit condition says in as many words.
 
 `PushAudit().run()`, run from a shakenfist/development checkout at
 a075d04 against this worktree, returned `pass`: "PUSH-AUDIT.md
@@ -1592,9 +1599,11 @@ reading the element hooks in check 7 (its awk is calibrated on
 `build.sh`'s shapes, and widening it is a new check's worth of
 controls).
 
-**`PUSH-AUDIT.md` is 1,512 lines and stays whole.** That crosses the
+**`PUSH-AUDIT.md` is 1,719 lines and stays whole.** That crosses the
 1,500 that its own `source-file-size` block says needs a stated
-reason, and this is the reason. Wave 2's briefs and the ten embedded
+reason, and this is the reason. The fourth round moved this statement
+into the runbook's own "How to use this runbook", because check 14
+sends a reader there to find it and only the plan had it. Wave 2's briefs and the ten embedded
 blocks are about 270 lines, and the blocks have to be in this file
 for the fleet criterion to read them. The rest is wave 1, whose
 comments say which blind spots each check chose; the block itself
@@ -1611,6 +1620,92 @@ hook and a `.yaml` file calling `sudo`, two suites' output in both
 line forms, a dispatch line naming two extras elements, long Markdown
 in and out of `docs/plans` -- and eight of them fail against the
 second-round file. The second round's twenty cases still pass.
+
+**2026-11-30 (AEDT), the fourth review round on PR E** raised one
+`fix`, two `document` and ten `consider` items, down from three `fix`.
+The one `fix`, both `document` items and nine of the ten `consider`
+items were taken.
+
+The `fix` was check 12 inviting its own defect: its comment said to
+extend the second pattern with the deployment's own hostnames, which
+would commit private names to a public repository -- and both of its
+greps exclude `PUSH-AUDIT.md`, so that is the one place check 12
+cannot see them. The names now come from
+`~/.sf-audit-private-names`, read by path, never committed, with
+blank lines stripped before `grep -f` (one would match every line of
+the diff) and a loud `NO PATTERN FILE` where it is missing, because
+this check prints nothing when it passes. The third command
+deliberately does not exclude `PUSH-AUDIT.md`, so a private name
+written into the runbook anyway is reported.
+
+The `consider` items taken were, with one exception, defects in
+commands this phase introduces rather than observations about
+existing code: checks 6 and 7 exit non-zero on a finding as check 9
+already did; check 2 reports `PIPESTATUS[0]`; check 8's sudo
+inventory uses `git grep` so an untracked `diskimage-builder`
+checkout or venv under the repository root cannot flood it; check 4
+drops its pathspec so a script added anywhere is parsed, the shebang
+deciding; check 14 measures every touched file, so a long file of an
+unlisted type is no longer unmeasured; check 7 distinguishes `<<`
+from `<<-`, because bash strips tabs before the terminator only for
+the latter and accepting an indented one ended a heredoc skip early;
+check 11 covers `build.sh`, where `publish_target` is expanded into
+the rsync invocation; wave 1 states that it is bash and not `set -e`
+clean; and `AGENTS.md` links the runbook rather than naming it, still
+within 23 lines.
+
+Two of those came out differently from what the review suggested, and
+the difference is the useful part:
+
+* **Check 6's invariant was split in two rather than re-keyed.** The
+  review asked for `seen[]` to key on the label's distro prefix as
+  well as the release, to stop a future `almalinux:9` colliding with
+  `rocky:9`. Keying the whole invariant that way would have lost the
+  historical defect in a new guise: `debian-docker`, `debian-gnome`
+  and `debian-xfce` are separate prefixes, so a variant family
+  drifting from its base -- `debian-docker:12` built from bullseye
+  while `debian:12` is bookworm -- would no longer be reported. The
+  invariant is really two: a release determines the label version
+  across every family, and a distro and release together determine
+  the extras element. Keyed that way both the historical defect and
+  the cross-family drift are caught, and the shared-number false
+  positive is gone. Both halves have a case, and the control carries
+  the negative one.
+* **Check 2's `tee /dev/stderr` had to go, not just gain a status
+  line.** Re-running wave 1 end to end -- which is what item 11 asked
+  for -- produced a log with the setup totals and check 1 missing,
+  replaced by NUL padding. `tee` opens its arguments with `O_TRUNC`,
+  and `/dev/stderr` is the audit's own log the moment anyone runs
+  wave 1 as `... > audit.log 2>&1`, which truncates it and restarts
+  at check 2. It destroys exactly the evidence this wave's first rule
+  requires to be recorded, and silently. The output now goes through
+  a `mktemp` file that the awk reads afterwards. This was not in the
+  review; it was found by running the thing.
+
+Declined: promoting `tools/test-push-audit.sh` from future work to a
+Phase 7 prerequisite. The phase touches no `tools/` code, the test is
+recorded, and the `fix` count has fallen 6, 4, 3, 1 across the four
+rounds, so the manual control is converging rather than failing.
+
+**The round's own planted-input set is 26 cases**, up from the third
+round's fifteen, and it was run as a script rather than improvised
+case by case: an extractor pulls each command out of the shipped
+fenced block -- the function definitions by name, the rest as the
+maximal run of non-comment lines containing a marker -- so a case
+exercises this file rather than a copy of it. All 26 pass against the
+new file and 21 fail against the third round's, the two that pass
+against both being carried cases that should agree.
+
+That harness is **not in the tree**, and that is the gap the review's
+item 3 names rather than a closing of it. It stays out because this
+phase touches no `tools/` code, which is also why item 3 was
+declined; it is working-notes code, run from outside the repository.
+What is worth carrying forward is the method, recorded here so the
+next round does not reinvent it: extracting the commands from the
+fences is most of what `tools/test-push-audit.sh` has to do, it took
+about thirty lines of awk, and it is the reason this round could
+re-run wave 1 end to end against the shipped text instead of a
+retyped copy. Phase 7 should cost the test on that basis.
 
 ### Phase 7. Push audit
 

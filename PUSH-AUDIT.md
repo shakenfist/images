@@ -30,6 +30,24 @@ can be spawned in parallel.
 The management session reviews all findings, fixes or declines
 each one in writing, and confirms the push.
 
+This file is 1,719 lines, which is past the 1,500 that its own
+embedded `source-file-size` block sets as the point a file may
+not grow without a reviewed statement of reason -- and check 14
+measures this file, so the next auditor is sent here to find
+that statement. It is this. About 270 lines are wave 2's briefs
+and the ten embedded shared blocks, which have to live in this
+file for the fleet criterion to read them. The rest is wave 1,
+whose comments record which blind spots each check chose; the
+block itself forbids shortening a file by deleting that kind of
+comment. The seam a split would follow is wave 1's commands,
+which belong in an executable script -- the regression test
+recorded under future work in
+[docs/plans/PLAN-image-build-modernisation.md](docs/plans/PLAN-image-build-modernisation.md)
+extracts them anyway -- and moving them is a `tools/` change the
+phase that wrote this file does not make. Until then check 14
+reports this file on any change that touches it, which is the
+by-hand ratchet the block asks for.
+
 ### The audit range
 
 Every diff command below reads a range held in one variable,
@@ -122,6 +140,24 @@ is a signal to re-derive that baseline from the tree before the
 change, not a finding against the change -- the difference may be
 some earlier landing's, and only the baseline run can tell.
 
+One per-host setup step, once, before the first audit: check 12
+reads the deployment's own hostnames from
+`~/.sf-audit-private-names`, one extended regex per line. That
+file is outside the repository and is never committed -- see
+check 12 for why writing a private name into this file instead
+would be the leak it exists to catch. Without it check 12 says
+so and runs its other two patterns.
+
+These commands are bash, not POSIX `sh`. They use process
+substitution, `${var:?message}`, `read -r -d ''` and
+`PIPESTATUS`, none of which dash has, so run them in bash -- and
+not under `set -e`. Several greps exit 1 when they find nothing,
+which is the result they are reporting, and checks 6, 7 and 9
+exit non-zero when they report a finding, including inside their
+own controls, where the finding is the point. That is the first
+thing to deal with when the recorded future work extracts these
+commands into a script.
+
 First, the setup the checks below depend on:
 
 ```
@@ -181,11 +217,26 @@ pre-commit run --all-files
 # matching tests nothing. A count that falls without a suite
 # being deleted is that. The runner prints each suite's count
 # and no total, and the last count on screen is one suite's, so
-# the awk sums them. The pipe hides the runner's exit status:
-# "All suites passed." above the total is what says it passed.
-tools/run-tests.sh | tee /dev/stderr | \
-    awk '/ passed, [0-9]+ failed\.?$/ { p += $1; f += $3; n++ }
-        END { print n " suites: " p " passed, " f " failed" }'
+# the awk sums them. The pipe would put tee's status in $?, so
+# the runner's own comes back out of PIPESTATUS[0] on the line
+# after: report that line beside the total. Reading "All suites
+# passed." out of a long scroll is the observational verdict this
+# file holds the rest of its checks away from.
+#
+# The output goes through a temporary file rather than
+# `tee /dev/stderr`, which cannot be used here: tee opens its
+# arguments with O_TRUNC, and /dev/stderr is the audit's own log
+# whenever the auditor does the sensible thing and runs wave 1 as
+# `... > audit.log 2>&1`. That truncates the log to nothing and
+# restarts it at check 2, taking the range totals and check 1
+# with it -- a silent loss of exactly the evidence the rule at
+# the top of this wave requires to be recorded.
+run_tests_log="$(mktemp)"
+tools/run-tests.sh | tee "${run_tests_log:?mktemp failed}"
+echo "run-tests.sh exit: ${PIPESTATUS[0]}"
+awk '/ passed, [0-9]+ failed\.?$/ { p += $1; f += $3; n++ }
+    END { print n " suites: " p " passed, " f " failed" }' "${run_tests_log}"
+rm -f "${run_tests_log:?}"
 ```
 
 ### 3 to 5: the shell itself
@@ -214,9 +265,17 @@ git diff --name-only -z --diff-filter=d \
 # decides what is shell rather than the path -- bash -n on YAML
 # passes or fails by accident -- and a file it skips is named,
 # not silently passed.
+#
+# There is deliberately no pathspec but the plans: a script added
+# anywhere else -- a new top-level file, a .github/ helper, a
+# tools/ file without the .sh suffix -- is otherwise never
+# parsed, and only the shebang can tell which. Everything else
+# the diff touches is either parsed or named as skipped, so the
+# list is longer than the three locations gave but nothing
+# vanishes from it.
 git diff --name-only -z --diff-filter=d \
     "${AUDIT_RANGE:-origin/develop...HEAD}" \
-    -- 'build.sh' 'tools/*.sh' 'elements/*' | \
+    -- . ':(exclude)docs/plans' | \
     while IFS= read -r -d '' f; do
         if head -n1 "${f}" | grep -qE '^#!.*[/ ](ba)?sh([[:space:]]|$)'; then
             bash -n "${f}"
@@ -253,10 +312,33 @@ the **label**, the **release** codename passed as the second
 argument, and the **extras element** named in the element list.
 The check below prints all three for every block and then
 asserts the one invariant that holds without a hardcoded table:
-a release codename always pairs with exactly one label version
-and one extras element. The historical defect breaks it twice
-over -- `bullseye` would appear both with version 11 and
-`debian-old-extras` and with version 12 and `debian-12-extras`.
+it asserts the one invariant that holds without a hardcoded
+table. The invariant has two halves, keyed differently, and the
+difference is the point:
+
+* **A release determines the label version**, across every
+  distro family. `bullseye` is version 11 whether the label is
+  `debian`, `debian-docker`, `debian-gnome` or `debian-xfce`, and
+  a numeric release is its own version. This is the half that
+  catches the historical defect -- `bullseye` appearing with
+  version 11 in one block and version 12 in another -- and
+  keying it on the release alone is what makes it catch that
+  defect even when the two blocks are in different families,
+  which is the shape a variant drifting from its base would
+  take.
+* **A distro and release together determine the extras
+  element.** The distro has to be in this key because the RHEL
+  derivatives' release is a bare number rather than a codename:
+  `rocky:9` is release `9`, and a second family sharing the
+  number -- an `almalinux:9` with its own extras element -- is
+  two correct blocks. Keyed on the release alone this half would
+  print `MISMATCH` for them, and a check that fires on a correct
+  block is the one an auditor learns to wave through.
+
+The historical defect breaks both halves at once, which is what
+its control below prints: `bullseye` with versions 11 and 12, and
+`debian`/`bullseye` with both `debian-old-extras` and
+`debian-12-extras`.
 
 It reads `build.sh` whole rather than the diff, because the
 property is a relation between blocks and a diff that touches
@@ -294,35 +376,54 @@ check6() {
             }
             version = label
             sub(/^[^:]*:?/, "", version)
+            distro = label
+            sub(/:.*/, "", distro)
             printf "%-22s %-10s %-18s %s\n", label, release, extras, version
-            seen[release "|" version "|" extras] = 1
+            seen[distro "|" release "|" version "|" extras] = 1
             label = ""
         }
         END {
             print ""
             for (k in seen) {
                 split(k, f, "|")
-                if (!(f[1] in pairs)) { pairs[f[1]] = f[2] "/" f[3]; n[f[1]] = 1 }
-                else if (pairs[f[1]] != f[2] "/" f[3]) n[f[1]]++
-            }
-            for (r in n)
-                if (n[r] > 1) {
-                    print "MISMATCH: release " r " pairs with more than one version/extras combination"
+                if (!(f[2] in rv)) rv[f[2]] = f[3]
+                else if (rv[f[2]] != f[3]) {
+                    printf "MISMATCH: release %s pairs with label versions %s and %s\n", \
+                        f[2], rv[f[2]], f[3]
                     bad = 1
                 }
+            }
+            for (k in seen) {
+                split(k, f, "|")
+                key = f[1] "|" f[2]
+                if (!(key in re)) re[key] = f[4]
+                else if (re[key] != f[4]) {
+                    printf "MISMATCH: distro %s release %s pairs with extras elements %s and %s\n", \
+                        f[1], f[2], re[key], f[4]
+                    bad = 1
+                }
+            }
             if (!bad)
-                print "Every release pairs with exactly one label version and one extras element."
+                print "Every release pairs with one label version, and with one extras element per distro."
+            exit (bad ? 1 : 0)
         }
     ' "$@"
 }
 check6 build.sh
 
 # The control: the historical defect, a build call with no
-# output= of its own, and one naming two extras elements. It
-# must print one MISMATCH for bullseye, one UNPAIRED and one
-# MULTIPLE; a clean verdict here means the awk has stopped
-# matching build.sh's shape, and its clean verdict above means
-# nothing.
+# output= of its own, one naming two extras elements, and two
+# distro families sharing the bare release number 9. It must
+# print two MISMATCH lines for the historical defect -- release
+# bullseye with versions 11 and 12, and distro debian release
+# bullseye with two extras elements -- plus one UNPAIRED and one
+# MULTIPLE, and nothing at all for release 9, which is the
+# negative half: a MISMATCH there means the extras key has lost
+# its distro and the check now fires on correct blocks.
+# A clean verdict here means the awk has stopped matching
+# build.sh's shape, and its clean verdict above means nothing.
+# check6 exits non-zero on any of these, so it is called last in
+# its pipeline and its status is expected.
 printf '%s\n' \
     '    output="/srv/sf-images/output/debian:11/debian-11.qcow2"' \
     '    build "${output}" bullseye 3 "utilities debian-old-extras debian"' \
@@ -330,7 +431,11 @@ printf '%s\n' \
     '    build "${output}" bullseye 3 "utilities debian-12-extras debian"' \
     '    build "${output}" bookworm 3 "utilities debian-12-extras debian"' \
     '    output="/srv/sf-images/output/debian:13/debian-13.qcow2"' \
-    '    build "${output}" trixie 3 "debian-12-extras debian-13-extras debian"' | \
+    '    build "${output}" trixie 3 "debian-12-extras debian-13-extras debian"' \
+    '    output="/srv/sf-images/output/rocky:9/rocky-9.qcow2"' \
+    '    build "${output}" 9 3 "utilities rocky-extras debian"' \
+    '    output="/srv/sf-images/output/almalinux:9/almalinux-9.qcow2"' \
+    '    build "${output}" 9 3 "utilities alma-extras debian"' | \
     check6 -
 ```
 
@@ -369,14 +474,23 @@ past later.
 # comment lines, where a $name is prose. A heredoc is recognised
 # by its opener even on an indented line, which is where
 # build.sh's is. Shipped scripts only -- a test fixture's heredoc
-# is not this defect. It reports nothing today, so any output is
-# the change's.
+# is not this defect.
+#
+# Whether the opener was << or <<- decides where the terminator
+# may sit: bash strips leading tabs before the terminator only
+# for <<-, and for a plain << the word has to be at column zero.
+# Accepting a tab-indented terminator for both would end the skip
+# early on a heredoc body that happens to contain the word, and
+# resume reading the body -- Python, in build.sh's case -- as
+# shell, which is the false-positive class the skips exist for.
+# It reports nothing today, so any output is the change's.
 check7() {
     awk -v F="$1" '
-        in_doc { if ($0 ~ ("^\t*" term "$")) in_doc = 0; next }
+        in_doc { if ($0 ~ (dash ? "^\t*" term "$" : "^" term "$")) in_doc = 0; next }
         /^[ \t]*#/ { next }
         !/\(\(/ && match($0, /(^|[^<])<<-?[ \t]*["\047]?[A-Za-z_][A-Za-z0-9_]*/) {
             term = substr($0, RSTART, RLENGTH)
+            dash = (term ~ /<<-/)
             sub(/^[^<]*<<-?[ \t]*["\047]?/, "", term)
             in_doc = FNR
         }
@@ -396,13 +510,18 @@ check7() {
             }
         }
         END {
-            if (in_doc)
+            if (in_doc) {
                 printf "%s: heredoc opened at line %d is never closed by %s; nothing after it was read\n", \
                     F, in_doc, term
+                bad = 1
+            }
             for (n in asgn)
-                if ((n in ref) && ref[n] < asgn[n])
+                if ((n in ref) && ref[n] < asgn[n]) {
                     printf "%s: %s is used at line %d and first assigned at line %d\n", \
                         F, n, ref[n], asgn[n]
+                    bad = 1
+                }
+            exit (bad ? 1 : 0)
         }
     ' "$1"
 }
@@ -418,10 +537,16 @@ git diff --name-only -z --diff-filter=d \
     done
 
 # The control: the #22 shape, then a heredoc body and a comment
-# that each mention a variable assigned further down. It must
-# report BAR used at line 1 and first assigned at line 2, and
-# nothing else: a report of late or patch means the heredoc or
-# the comment is being read as shell.
+# that each mention a variable assigned further down, then a
+# plain << body holding a tab-indented copy of its own
+# terminator -- which bash does not treat as the terminator, so
+# the skip has to run on to the column-zero one. It must report
+# BAR used at line 1 and first assigned at line 2, and nothing
+# else: a report of late or patch means the heredoc or the
+# comment is being read as shell, and a report of sneak means an
+# indented terminator ended a non-dash heredoc early. check7
+# exits non-zero when it reports anything, so this call's status
+# is expected too.
 control="$(mktemp -d)"
 printf '%s\n' \
     'export FOO="${BAR}/push"' \
@@ -430,8 +555,14 @@ printf '%s\n' \
     'print("$late")' \
     'PYEOF' \
     '# a comment that mentions $patch' \
+    'python3 << "PYTAB" || true' \
+    'print("$sneak")' \
+    $'\tPYTAB' \
+    'print("$sneak")' \
+    'PYTAB' \
     'late=1' \
-    'patch=1' > "${control:?mktemp failed}/control.sh"
+    'patch=1' \
+    'sneak=1' > "${control:?mktemp failed}/control.sh"
 check7 "${control}/control.sh"
 rm -rf "${control:?}"
 
@@ -442,11 +573,21 @@ rm -rf "${control:?}"
 # publish target a publishing run refuses, and with no Loki URL
 # the run ships nothing and says so once. The first three
 # commands list what build.sh needs from the environment and the
-# fourth every sudo invocation in any text file outside the plans,
-# the extensionless element hooks included; compare by hand. A
-# --no-push build legitimately needs none of them. This file is
-# excluded because a runbook describing the check is not an
-# invocation of it.
+# fourth every sudo invocation in any tracked text file outside
+# the plans, the extensionless element hooks included; compare by
+# hand. A --no-push build legitimately needs none of them. This
+# file is excluded because a runbook describing the check is not
+# an invocation of it.
+#
+# The fourth is git grep, not grep -r, because grep -r walks the
+# working directory rather than the tracked tree. On a host where
+# the auditor has built before, a local diskimage-builder
+# checkout, a venv or build output under the repository root
+# floods the check with third-party hits and the baseline below
+# does not survive the first such run. The audit is pre-push, so
+# everything in scope is committed anyway, and git grep keeps the
+# pathspec discipline the rest of the file uses. Both forms print
+# the same nine lines on a clean checkout today.
 #
 # The first is the naming convention: SF_IMAGES_*, plus RSYNC_RSH,
 # which build.sh never reads -- rsync does -- so only a name can
@@ -465,8 +606,8 @@ comm -23 \
     <(grep -oE '(^|[^A-Za-z0-9_])[A-Z_][A-Z0-9_]*=' build.sh | \
         grep -oE '[A-Z_][A-Z0-9_]*' | sort -u)
 grep -nE '(^|[^A-Za-z0-9_])([A-Z_][A-Z0-9_]*)="?\$\{?\2([^A-Za-z0-9_]|$)' build.sh
-grep -rnI --exclude-dir=.git --exclude-dir=plans --exclude=PUSH-AUDIT.md \
-    -E '(^|[^a-z])sudo ' .
+git grep -nI -E '(^|[^a-z])sudo ' \
+    -- . ':(exclude)docs/plans' ':(exclude)PUSH-AUDIT.md'
 
 # Added sudo lines that preserve nothing, which is the shape to
 # look at first. The optional group lets sudo be the first thing
@@ -542,29 +683,59 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- '.github/workflows/*.yml' | 
 # destination through GITHUB_ENV; none of it is ever an argument,
 # because arguments show in a process listing. Under set -x the
 # shell echoes the expanded value of every one of those, into a
-# log. build.sh does use set -x around disk-image-create, which
-# is why this is scoped to the credential path rather than
-# written as a ban. The first command prints two comments today
-# and no code: both say this must not happen, which is the
-# answer, and a third hit that is not a comment is the finding.
+# log -- and 2d's brief records that the build log is published
+# beside the image with no masking.
+#
+# build.sh is in scope as well, because it is where
+# publish_target is expanded into the rsync invocation and the
+# prune listing, and because set -x is already an established
+# idiom there, so another one would not look out of place. Today
+# it holds exactly one legitimate pair, lines 708 and 733 around
+# disk-image-create, and that pair is the baseline: a third
+# set -x in build.sh is the finding. So the first command prints
+# two comments and that pair today. The comments both say this
+# must not happen, which is the answer.
+#
+# The diff grep's echo pattern carries publish_target in
+# build.sh's own lower case as well as the environment's upper
+# case. That has one accepted occurrence today, build.sh:836, the
+# publish-failure message -- it reaches the Actions job log,
+# where the secret is a registered one and masked, and not the
+# published ${output}.log, which disk-image-create's tee writes
+# under an env -u of the variable. A diff that touches
+# publish_image reports it; a second occurrence, or one anywhere
+# the masking does not reach, is the finding.
 grep -nE 'set [-+]x' tools/publish-credentials.sh \
-    .github/workflows/image-build.yml
+    .github/workflows/image-build.yml build.sh
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
-    -- 'tools/publish-credentials.sh' '.github/workflows/image-build.yml' | \
-    grep -nE '^\+.*(set [-+]x|echo[^|]*(KEY|KNOWN_HOSTS|PUBLISH_TARGET|SSH_KEY)|cat .*(KEY|known_hosts))'
+    -- 'tools/publish-credentials.sh' '.github/workflows/image-build.yml' \
+    'build.sh' | \
+    grep -nE '^\+.*(set [-+]x|echo[^|]*(KEY|KNOWN_HOSTS|PUBLISH_TARGET|publish_target|SSH_KEY)|cat .*(KEY|known_hosts))'
 
 # 12. A private hostname or IP address entering the diff. This
 # repository is public and the deployment that consumes it is
 # not, which is why the publish target and the Loki settings are
 # read from the environment with no defaults. #15 was exactly
-# this: the homelab deployment host, named in the README. Extend
-# the second pattern with the names your own deployment uses --
-# it cannot be complete, because a private name looks like any
-# other string. This file is excluded from both because the
-# second pattern names examples and would otherwise match
-# itself; gitleaks below still reads it. The optional group in
-# the first pattern is what lets an address be the first thing on
-# the added line.
+# this: the homelab deployment host, named in the README. The two
+# patterns below cannot be complete, because a private name looks
+# like any other string, so the names your own deployment uses go
+# in the third command's pattern file.
+#
+# No private name may be written into this file -- not into a
+# pattern, not as an example. The first two commands exclude
+# PUSH-AUDIT.md, because the second pattern names examples and
+# would otherwise match itself, which makes this file the one
+# place check 12 cannot see; gitleaks (check 13) reads it but
+# does not match hostnames either. So a private name added to a
+# pattern here would be committed to a public repository and
+# invisible to the check that exists to stop exactly that. The
+# pattern file is read by path from outside the repository
+# instead, and the third command deliberately does not exclude
+# this file, so a private name that reaches it anyway is
+# reported.
+#
+# The optional group in the first pattern is what lets an address
+# be the first thing on the added line.
 #
 # The second pattern matches host-shaped names only, because
 # some bare names are accepted existing usage: sfyow, the Loki
@@ -581,6 +752,31 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- ':(exclude)PUSH-AUDIT.md' | 
     grep -nE '^\+(.*[^0-9.])?(10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3})'
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- ':(exclude)PUSH-AUDIT.md' | \
     grep -niE '^\+.*([a-z0-9-]+\.(home|lan|internal|local|localdomain)\b|[a-z0-9-]+\.stillhq\.com\b|\b(sfyow|sfcbr)\.[a-z])'
+
+# The deployment's own names, one extended regex per line, read
+# from a file outside the repository: ~/.sf-audit-private-names,
+# or wherever SF_AUDIT_PRIVATE_NAMES points. Never a file in the
+# tree -- committing it is the leak. Blank lines are stripped
+# before the file reaches grep -f, where one would match every
+# line of the diff and report the whole patch as a finding.
+#
+# A missing, empty or all-blank file is reported loudly rather
+# than skipped, because this check prints nothing when it passes:
+# an unreadable pattern file would otherwise be indistinguishable
+# from a clean diff, which is the defect class this whole file is
+# organised around.
+SF_AUDIT_PRIVATE_NAMES="${SF_AUDIT_PRIVATE_NAMES:-${HOME}/.sf-audit-private-names}"
+private_patterns="$(grep -e '[^[:space:]]' "${SF_AUDIT_PRIVATE_NAMES}" 2>/dev/null || true)"
+if [ -n "${private_patterns}" ]; then
+    printf 'private-name patterns: %s from %s\n' \
+        "$(printf '%s\n' "${private_patterns}" | wc -l)" "${SF_AUDIT_PRIVATE_NAMES}"
+    git diff "${AUDIT_RANGE:-origin/develop...HEAD}" | \
+        grep -niE -f <(printf '%s\n' "${private_patterns}")
+else
+    echo "NO PATTERN FILE: ${SF_AUDIT_PRIVATE_NAMES} holds no patterns, so"
+    echo "the deployment's own names were not checked. The two patterns above"
+    echo "still ran; write the file to close the rest, and record this gap."
+fi
 
 # 13. gitleaks over the history reachable from HEAD, which is
 # what the secret-scanning workflow runs. --log-opts=HEAD scopes
@@ -638,9 +834,13 @@ docker run --rm \
 # not grow without a reviewed edit to a baseline. build.sh is
 # already 1,179, so any growth in it is raisable however small
 # the branch's own addition -- which is the point, because
-# per-diff review is how slow growth gets past. Markdown counts,
-# this file included; the plans do not, being records rather
-# than something a change keeps re-reading. wc measures each
+# per-diff review is how slow growth gets past. Every touched
+# file counts, Markdown and this file included; the exclusions
+# are the plans, being records rather than something a change
+# keeps re-reading, and diskimage-builder-patches, which is
+# carried upstream text this repository does not author.
+# Selecting by extension, as this did, left a new long file of
+# any other type unmeasured. wc measures each
 # touched file whole, not the branch's hunks. This repository has
 # not adopted the size ratchet that would check this on every
 # commit, so the auditor applies the rule by hand and 2a judges
@@ -650,8 +850,7 @@ docker run --rm \
 # argument list produces several.
 git diff --name-only -z --diff-filter=d \
     "${AUDIT_RANGE:-origin/develop...HEAD}" \
-    -- 'build.sh' 'tools/*.sh' 'elements/*' '*.yaml' '*.yml' \
-    '*.md' ':(exclude)docs/plans' | \
+    -- . ':(exclude)docs/plans' ':(exclude)diskimage-builder-patches' | \
     xargs -0r wc -l | sort -rn | awk '$1 > 800 && $2 != "total"'
 
 # 15. Added shell lines over 120 characters. Expect hits: the
@@ -700,12 +899,20 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- 'build.sh' | \
 
 Exit condition: wave 1 passes when the range totals recorded in
 the setup are non-zero and match the range being audited,
-`pre-commit` is clean, `tools/run-tests.sh` passes with a total
-of 190 or an explained fall, checks 3, 4, 6, 7, 9 and 10 report
-what they report today, the controls in checks 6, 7 and 13
-report the defect they plant, and every grep has
-either no hits or hits the management session has looked at and
-accepted. Without the totals, an empty grep cannot be told from a
+`pre-commit` is clean, `tools/run-tests.sh` reports an exit of 0
+and a total of 190 or an explained fall, checks 3, 4, 6, 7, 9 and
+10 report what they report today, the controls in checks 6, 7 and
+13 report the defect they plant, check 12's pattern-file line is
+recorded either way, and every grep has either no hits or hits
+the management session has looked at and accepted. A check 12
+that says `NO PATTERN FILE` does not fail wave 1 -- its first two
+patterns, which are the ones that would have caught #15, still
+ran -- but it is a stated gap in the report rather than a silent
+pass, and writing the file is the way to close it. Checks 6, 7 and 9 signal through their exit
+status as well as their output, so a verdict taken from them does
+not depend on reading their text -- but each of their controls is
+expected to exit non-zero, because a control that found nothing
+is the failure. Without the totals, an empty grep cannot be told from a
 grep that read nothing. The greps report; they do not block.
 
 Once wave 1's findings are settled -- a fix re-runs the checks it

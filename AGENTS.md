@@ -8,8 +8,8 @@ the conductor dispatching `image-build.yml`.
 Run `pre-commit run --all-files` and `tools/run-tests.sh` before
 committing: `ci.yml` runs both on every pull request regardless.
 
-Before pushing a branch, work through `PUSH-AUDIT.md`; a plan's
-push-audit phase runs it over that plan's whole accumulated diff.
+Before pushing a branch, work through [PUSH-AUDIT.md](PUSH-AUDIT.md);
+a plan's push-audit phase runs it over its whole accumulated diff.
 
 ## Where to look
 

@@ -277,16 +277,20 @@ git diff --name-only -z --diff-filter=d \
 # passes or fails by accident -- and a file it skips is named,
 # not silently passed.
 #
-# There is deliberately no pathspec but the plans: a script added
+# There is deliberately almost no pathspec: a script added
 # anywhere else -- a new top-level file, a .github/ helper, a
 # tools/ file without the .sh suffix -- is otherwise never
 # parsed, and only the shebang can tell which. Everything else
 # the diff touches is either parsed or named as skipped, so the
 # list is longer than the three locations gave but nothing
-# vanishes from it.
+# vanishes from it. The two exclusions are the plans, and
+# diskimage-builder-patches for the reason check 14 gives: it is
+# carried upstream text this repository does not author, and a
+# diff that touches a patch file would otherwise name it as
+# unchecked on every audit.
 git diff --name-only -z --diff-filter=d \
     "${AUDIT_RANGE:-origin/develop...HEAD}" \
-    -- . ':(exclude)docs/plans' | \
+    -- . ':(exclude)docs/plans' ':(exclude)diskimage-builder-patches' | \
     while IFS= read -r -d '' f; do
         if head -n1 "${f}" | grep -qE '^#!.*[/ ](ba)?sh([[:space:]]|$)'; then
             bash -n "${f}"
@@ -361,12 +365,18 @@ one block does not show the others.
 # since the previous one is reported as UNPAIRED rather than
 # borrowing the previous block's label, which would print a
 # plausible row and test the invariant against the wrong version.
-# A line naming two extras elements is reported as MULTIPLE, for
-# the same reason: the row would show only the first. A label
-# with no :version is reported as UNVERSIONED and keyed into
-# neither half: keying the invariant on the empty string it
-# derives would print a MISMATCH naming an empty version, which
-# reads as the check malfunctioning rather than as what it found.
+# A line naming two extras elements is reported as MULTIPLE and
+# keyed into neither half, for the same reason: the row would
+# show only the first, and keying the distro|release -> extras
+# half on a value the check has just said it cannot determine
+# would either name the wrong element in a MISMATCH or suppress
+# a real one by claiming agreement. A label with no :version is
+# reported as UNVERSIONED and keyed into neither half either:
+# keying the invariant on the empty string it derives would
+# print a MISMATCH naming an empty version, which reads as the
+# check malfunctioning rather than as what it found. All three
+# malformed-input reports therefore behave the same way -- say
+# what is wrong with the line, and do not let it vote.
 #
 # The END block walks the keys in the order the file first showed
 # them, not awk's hash order, so the MISMATCH lines and the two
@@ -392,6 +402,8 @@ check6() {
             if (gsub(/[a-z0-9-]+-extras/, "&") > 1) {
                 printf "MULTIPLE: build call at line %d names more than one extras element\n", FNR
                 bad = 1
+                label = ""
+                next
             }
             distro = label
             sub(/:.*/, "", distro)
@@ -447,12 +459,20 @@ check6 build.sh
 # one MULTIPLE, one UNVERSIONED, then two MISMATCH lines for the
 # historical defect -- release bullseye with versions 11 and 12,
 # then distro debian release bullseye with debian-old-extras and
-# debian-12-extras -- and nothing at all for release 9, which is
-# the negative half: a MISMATCH there means the extras key has
-# lost its distro and the check now fires on correct blocks. The
-# order is part of the expectation because the END block walks
-# the keys as the file showed them; if it varies between runs,
-# that ordering has been lost.
+# debian-12-extras -- and nothing at all for release 9 or for
+# trixie, which are the two negative halves. A MISMATCH on
+# release 9 means the extras key has lost its distro and the
+# check now fires on correct blocks. A MISMATCH on debian trixie
+# means the MULTIPLE line was keyed into the invariant on its
+# first extras element after all: the second debian:13 block is
+# a correct one, and it is there so that the exclusion is
+# observed rather than assumed -- without it the MULTIPLE line
+# is the only block of its distro and release, and the half it
+# must not vote in has nothing to disagree with. The order is
+# part of the expectation because the END block walks the keys
+# as the file showed them; if it varies between runs, that
+# ordering has been lost. The printed table has a row for every
+# well-formed block and none for the three malformed ones.
 # A clean verdict here means the awk has stopped matching
 # build.sh's shape, and its clean verdict above means nothing.
 # check6 exits non-zero on any of these, so it is called last in
@@ -465,6 +485,8 @@ printf '%s\n' \
     '    build "${output}" bookworm 3 "utilities debian-12-extras debian"' \
     '    output="/srv/sf-images/output/debian:13/debian-13.qcow2"' \
     '    build "${output}" trixie 3 "debian-12-extras debian-13-extras debian"' \
+    '    output="/srv/sf-images/output/debian:13/debian-13-gnome.qcow2"' \
+    '    build "${output}" trixie 3 "utilities debian-13-extras gnome-desktop"' \
     '    output="/srv/sf-images/output/rocky:9/rocky-9.qcow2"' \
     '    build "${output}" 9 3 "utilities rocky-extras debian"' \
     '    output="/srv/sf-images/output/almalinux:9/almalinux-9.qcow2"' \
@@ -610,9 +632,16 @@ rm -rf "${control:?}"
 # commands list what build.sh needs from the environment and the
 # fourth every sudo invocation in any tracked text file outside
 # the plans, the extensionless element hooks included; compare by
-# hand. A --no-push build legitimately needs none of them. This
-# file is excluded because a runbook describing the check is not
-# an invocation of it.
+# hand. A --no-push build legitimately needs none of them.
+#
+# The plans and this file are excluded from the fourth command
+# and from the fifth, because a runbook or a plan describing the
+# check is not an invocation of it. Both need the exclusion, not
+# just the inventory: run over a range that adds this file --
+# which is the range the first real audit of it uses -- the diff
+# grep otherwise reports six of its own comment lines and its
+# own git grep command, and a check that fires on its own source
+# is the kind an auditor learns to wave through.
 #
 # The fourth is git grep, not grep -r, because grep -r walks the
 # working directory rather than the tracked tree. On a host where
@@ -647,64 +676,93 @@ git grep -nI -E '(^|[^a-z])sudo ' \
 # Added sudo lines that preserve nothing, which is the shape to
 # look at first. The optional group lets sudo be the first thing
 # on the added line, which is what a top-level script line or a
-# README command looks like.
-git diff "${AUDIT_RANGE:-origin/develop...HEAD}" | \
+# README command looks like. Same pathspec as the inventory
+# above, for the reason given there.
+git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
+    -- . ':(exclude)docs/plans' ':(exclude)PUSH-AUDIT.md' | \
     grep -nE '^\+(.*[^a-z])?sudo ' | grep -v -- '--preserve-env'
 ```
 
 ### 9 to 13: the workflow and the secrets
 
 ```
-# 9. A trigger added to any workflow. image-build.yml is the one
-# that must stay dispatch-only: its header rules out every other
-# trigger, now or later -- it names push, pull_request and
-# schedule, and the reason it gives rules out pull_request_target
-# and workflow_run with them. That reason is in the header: the
-# job runs build.sh as root on a self-hosted VM whose runner
-# holds a key reaching every node in the CI mesh, so code a fork
-# can get onto one reaches the whole mesh. It is dispatch-only,
-# which means only someone with write access can start it. The
-# first command
-# is the one to believe: it parses the whole file, not just the
-# diff, because a trigger that was already there is just as wrong,
-# and it reads the trigger set as YAML rather than as text, so
-# on: push, on: [push, workflow_dispatch] and a one-line mapping
-# are all the same answer. It prints workflow_dispatch alone
-# today. PyYAML reads the bare key on as the boolean true, which
-# is why both are looked up. A missing or empty trigger set is
-# reported rather than crashing, and a forbidden set exits
-# non-zero as well as saying so.
+# 9. The trigger set of every workflow, and a trigger added to
+# any of them. image-build.yml is the one that must stay
+# dispatch-only: its header rules out every other trigger, now or
+# later -- it names push, pull_request and schedule, and the
+# reason it gives rules out pull_request_target and workflow_run
+# with them. That reason is in the header: the job runs build.sh
+# as root on a self-hosted VM whose runner holds a key reaching
+# every node in the CI mesh, so code a fork can get onto one
+# reaches the whole mesh. It is dispatch-only, which means only
+# someone with write access can start it.
 #
-# The diff grep reads every workflow, not just that one, because
-# the risk is not confined to it. There are nine workflows here:
-# ci.yml and gitleaks.yml already run on pull_request,
-# codeql-analysis.yml on push and pull_request, and
-# pr-re-review.yml and pr-retest.yml on issue_comment, from where
-# they push commits to the branch. So a hit is read against the
-# file it landed in. In image-build.yml it is the first command's
-# verdict restated. pull_request_target and workflow_run are the
-# two that hand code from a fork a write-scoped context, so a hit
-# on either is a finding wherever it landed. push, pull_request,
-# schedule and issue_comment are existing accepted usage in the
-# files named above, and a hit on one is either a new workflow --
-# in which case the whole trigger set is what to read -- or a
-# trigger added to a file that did not carry it. Check 10's diff
-# grep already reads this directory whole for permissions keys;
-# the narrower scope here was an oversight rather than a
-# decision.
+# The first command is the one to believe. It parses the files
+# whole, not the diff, because a trigger that was already there
+# is just as wrong, and it reads each trigger set as YAML rather
+# than as text, so on: push, on: [push, workflow_dispatch] and a
+# one-line mapping are all the same answer. PyYAML reads the bare
+# key on as the boolean true, which is why both are looked up. A
+# missing or empty trigger set is reported rather than crashing,
+# and anything forbidden exits non-zero as well as saying so.
+#
+# It reads every workflow rather than image-build.yml alone for
+# two reasons. pull_request_target and workflow_run are the two
+# triggers that hand code from a fork a write-scoped context, so
+# either is a finding wherever it sits -- and a diff grep can
+# only see one that this range added, not one that landed before
+# the baseline. And the inventory it prints is what a hit from
+# the diff grep below is read against: which files already run on
+# push, pull_request, schedule or issue_comment is a property of
+# the tree, so the check derives it at run time instead of this
+# file restating a list that goes stale on the next landing. The
+# figure to compare against is the one the command printed, not a
+# number written here.
+#
+# The diff grep then says which file gained a trigger in this
+# range. In image-build.yml that is the first command's verdict
+# restated. Elsewhere it is a question: a new workflow, in which
+# case the whole trigger set is what to read, or a trigger added
+# to a file that did not carry it, in which case the inventory
+# above says what the file carried before. Check 10's diff grep
+# already reads this directory whole for permissions keys.
 "${PYTHON}" -I -c '
 import sys, yaml
-doc = yaml.safe_load(open(sys.argv[1]))
-on = doc.get("on", doc.get(True))
-if not on:
-    print("FORBIDDEN: image-build.yml has no trigger set at all")
-    sys.exit(1)
-names = sorted([on] if isinstance(on, str) else on)
-print("triggers:", " ".join(names))
-if names != ["workflow_dispatch"]:
-    print("FORBIDDEN: image-build.yml must be triggered by workflow_dispatch alone")
-    sys.exit(1)
-' .github/workflows/image-build.yml
+
+FORK_WRITABLE = ("pull_request_target", "workflow_run")
+bad = False
+for path in sorted(sys.argv[1:]):
+    doc = yaml.safe_load(open(path)) or {}
+    # PyYAML reads the bare key "on" as the boolean True.
+    on = doc.get("on", doc.get(True))
+    if isinstance(on, str):
+        names = [on]
+    elif isinstance(on, (list, dict)):
+        names = sorted(on)
+    elif on is None or on == {} or on == []:
+        names = []
+    else:
+        # Not a trigger set this can read. Say so rather than raise:
+        # a traceback halts the loop and the workflows after this one
+        # go unread, which is the silent half of a loud failure.
+        print("FORBIDDEN: %s has a trigger set this check cannot read: %r"
+              % (path, on))
+        bad = True
+        continue
+    print("%s: %s" % (path, " ".join(names) if names else "NO TRIGGER SET"))
+    if not names:
+        print("FORBIDDEN: %s has no trigger set at all" % path)
+        bad = True
+        continue
+    if path.endswith("image-build.yml") and names != ["workflow_dispatch"]:
+        print("FORBIDDEN: image-build.yml must be triggered by workflow_dispatch alone")
+        bad = True
+    reachable = [n for n in names if n in FORK_WRITABLE]
+    if reachable:
+        print("FORBIDDEN: %s is triggered by %s" % (path, " ".join(reachable)))
+        bad = True
+sys.exit(1 if bad else 0)
+' .github/workflows/*.yml
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
     -- '.github/workflows/*.yml' | \
     grep -nE '^\+([[:space:]]*(-[[:space:]]+)?(push|pull_request|pull_request_target|workflow_run|schedule|issue_comment)\b|on:)'
@@ -800,6 +858,47 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # how many, never the matching line -- which is why check 13
 # passes gitleaks --redact.
 #
+# All three commands go through audit_private_hits, which counts
+# the matching diff lines per path and prints only that. The
+# reduction is in the command and not in the instruction on
+# purpose: this file does not ask an auditor to remember to
+# redact a paste, any more than check 13 asks them to redact
+# gitleaks by hand. Triaging a hit needs the matched text, and
+# re-running the grep without the wrapper is how to see it --
+# a local-only step, like every other look at a private name.
+#
+# It diffs one path at a time, so a hit carries a path at all:
+# grep over a whole-range diff numbers the patch stream, and a
+# patch line number is not somewhere to look. A real file is
+# passed for -f rather than a process substitution, because the
+# loop runs grep once per path and the first grep would read a
+# process substitution to end of file, leaving the rest of the
+# paths checked against no patterns -- which is a clean report
+# from a check that stopped reading.
+#
+# grep exits 1 and prints 0 when it finds nothing, which is a
+# result, and exits 2 printing nothing when the pattern will not
+# compile -- which an auditor's own pattern file can cause. The
+# two are told apart rather than both read as zero, because a
+# path skipped for an unusable regex and a path with no private
+# name in it are the same output otherwise.
+audit_private_hits() {
+    git diff --name-only -z "${AUDIT_RANGE:-origin/develop...HEAD}" | \
+        while IFS= read -r -d '' f; do
+            n="$(git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- "${f}" | \
+                grep -c "$@")" || true
+            case "${n}" in
+                '' | *[!0-9]*)
+                    printf 'ERROR: grep would not run on %s; it was NOT checked\n' "${f}"
+                    continue
+                    ;;
+            esac
+            if [ "${n}" -gt 0 ]; then
+                printf '%s: %s matching diff line(s)\n' "${f}" "${n}"
+            fi
+        done
+}
+
 # The optional group in the first pattern is what lets an address
 # be the first thing on the added line.
 #
@@ -814,35 +913,42 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # to wave through. The finding is a new host name, address or
 # path -- sfyow.<domain>, <host>.stillhq.com -- not a new mention
 # of a name the repository already publishes.
-git diff "${AUDIT_RANGE:-origin/develop...HEAD}" | \
-    grep -nE '^\+(.*[^0-9.])?(10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3})'
-git diff "${AUDIT_RANGE:-origin/develop...HEAD}" | \
-    grep -niE '^\+.*([a-z0-9-]+\.(home|lan|internal|local|localdomain)\b|[a-z0-9-]+\.stillhq\.com\b|\b(sfyow|sfcbr)\.[a-z])'
+audit_private_hits -E '^\+(.*[^0-9.])?(10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3})'
+audit_private_hits -iE '^\+.*([a-z0-9-]+\.(home|lan|internal|local|localdomain)\b|[a-z0-9-]+\.stillhq\.com\b|\b(sfyow|sfcbr)\.[a-z])'
 
 # The deployment's own names, one extended regex per line, read
 # from a file outside the repository: ~/.sf-audit-private-names,
 # or wherever SF_AUDIT_PRIVATE_NAMES points. Never a file in the
-# tree -- committing it is the leak. Blank lines are stripped
-# before the file reaches grep -f, where one would match every
-# line of the diff and report the whole patch as a finding.
+# tree -- committing it is the leak.
 #
-# A missing, empty or all-blank file is reported loudly rather
+# Two kinds of line are dropped before the file reaches grep -f.
+# A blank or whitespace-only line would match every line of the
+# diff and report the whole patch as a finding. A "#" line is a
+# comment, because commenting a pattern out is the obvious thing
+# to do with a file of one regex per line, and an uncommented
+# comment is used as a live ERE against the diff and counted in
+# the line below -- noise rather than a false clean, but noise
+# from the one command whose patterns nobody else can review.
+#
+# A missing, empty or all-comment file is reported loudly rather
 # than skipped, because this check prints nothing when it passes:
 # an unreadable pattern file would otherwise be indistinguishable
 # from a clean diff, which is the defect class this whole file is
 # organised around.
 SF_AUDIT_PRIVATE_NAMES="${SF_AUDIT_PRIVATE_NAMES:-${HOME}/.sf-audit-private-names}"
-private_patterns="$(grep -e '[^[:space:]]' "${SF_AUDIT_PRIVATE_NAMES}" 2>/dev/null || true)"
-if [ -n "${private_patterns}" ]; then
+private_file="$(mktemp)"
+grep -e '[^[:space:]]' "${SF_AUDIT_PRIVATE_NAMES}" 2>/dev/null | \
+    grep -v '^[[:space:]]*#' > "${private_file:?mktemp failed}" || true
+if [ -s "${private_file}" ]; then
     printf 'private-name patterns: %s from %s\n' \
-        "$(printf '%s\n' "${private_patterns}" | wc -l)" "${SF_AUDIT_PRIVATE_NAMES}"
-    git diff "${AUDIT_RANGE:-origin/develop...HEAD}" | \
-        grep -niE -f <(printf '%s\n' "${private_patterns}")
+        "$(wc -l < "${private_file}")" "${SF_AUDIT_PRIVATE_NAMES}"
+    audit_private_hits -iE -f "${private_file}"
 else
     echo "NO PATTERN FILE: ${SF_AUDIT_PRIVATE_NAMES} holds no patterns, so"
     echo "the deployment's own names were not checked. The two patterns above"
     echo "still ran; write the file to close the rest, and record this gap."
 fi
+rm -f "${private_file:?}"
 
 # 13. gitleaks over the history reachable from HEAD, which is
 # what the secret-scanning workflow runs. --log-opts=HEAD scopes
@@ -865,6 +971,25 @@ fi
 # gitleaks.yml installs; another release ships another default rule
 # set, which the control below cannot see, because it only proves
 # the binary found something.
+#
+# The first two commands are the shallow-clone test, not
+# bookkeeping. A shallow clone is the one condition under which
+# this check reports cleanly having read almost nothing, and it
+# is invisible in the output -- "no leaks found" over twelve
+# commits and over the whole history read identically. So the
+# condition is asked about directly, rather than inferred: a true
+# from --is-shallow-repository fails check 13 rather than passing
+# it.
+#
+# The count is --no-merges because that is the figure gitleaks'
+# own "N commits scanned" line is comparable to: gitleaks reads
+# commit diffs, and a merge has none to read. The two agree
+# exactly once this repository's empty root commit is allowed
+# for -- 162 against 161 today -- so a gap wider than that one,
+# in either direction, is the signal, and so is either figure
+# falling between audits. Record both beside the version.
+git rev-parse --is-shallow-repository
+git rev-list --count --no-merges HEAD
 gitleaks version
 gitleaks detect --source . --log-opts=HEAD --redact --verbose --no-banner
 
@@ -882,14 +1007,35 @@ a file pointing at the main clone, so the common git directory
 has to be mounted as well or the scan sees no history at all.
 Both mounts are read-only, because a scanner needs nothing more,
 and the image is pinned by digest as well as by tag, because a tag
-can be moved:
+can be moved.
+
+The control has to be run in the container too, and it needs its
+own mount: the control directory comes from `mktemp -d` outside
+the repository, so a container that mounts only the repository
+cannot see it and the scan fails with `no such file or
+directory`. Running the fallback without the control is the one
+substitution that loses the thing the control exists for -- on a
+host with no `gitleaks` the container is the only binary there
+is, so it is also the only one whose silence is unproven:
 
 ```
-docker run --rm \
-    -v "$(git rev-parse --path-format=absolute --git-common-dir):$(git rev-parse --path-format=absolute --git-common-dir):ro" \
-    -v "$(pwd):$(pwd):ro" -w "$(pwd)" \
+audit_gitleaks() {
+    docker run --rm \
+        -v "$(git rev-parse --path-format=absolute --git-common-dir):$(git rev-parse --path-format=absolute --git-common-dir):ro" \
+        -v "$(pwd):$(pwd):ro" -w "$(pwd)" \
+        "$@"
+}
+audit_gitleaks \
     zricethezav/gitleaks:v8.16.0@sha256:3a96a8a11de886924ff87fe6295ca89535959fe0ac7d416adbbf0006b2b42f31 \
     detect --source . --log-opts=HEAD --redact --verbose --no-banner
+
+control="$(mktemp -d)"
+printf 'aws_access_key_id = %s%s\n' 'AKIA' 'IOSFODNN7EXAMPLE' \
+    > "${control:?mktemp failed}/control.txt"
+audit_gitleaks -v "${control}:${control}:ro" \
+    zricethezav/gitleaks:v8.16.0@sha256:3a96a8a11de886924ff87fe6295ca89535959fe0ac7d416adbbf0006b2b42f31 \
+    detect --no-git --source "${control}" --redact --no-banner
+rm -rf "${control:?}"
 ```
 
 ### 14 to 18: size, hygiene, and what to report but not judge
@@ -966,12 +1112,24 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- 'build.sh' | \
 
 Exit condition: wave 1 passes when the range totals recorded in
 the setup are non-zero and match the range being audited,
-`pre-commit` is clean, `tools/run-tests.sh` reports an exit of 0
-and a total of 190 or an explained fall, checks 3, 4, 6, 7, 9 and
-10 report what they report today, the controls in checks 6, 7 and
-13 report the defect they plant, check 12's pattern-file line is
-recorded either way, and every grep has either no hits or hits
-the management session has looked at and accepted. A check 12
+`pre-commit` is clean, `tools/run-tests.sh` reports an exit of 0,
+ten or more suites with no suite reporting 0 passed, and a total
+of 190 or an explained fall, check 13 reports a non-shallow
+repository, checks 3, 4, 6, 7, 9 and 10 report what they report
+today, the controls in checks 6, 7 and 13 report the defect they
+plant, check 12's pattern-file line is recorded either way, and
+every grep has either no hits or hits the management session has
+looked at and accepted.
+
+The suite condition is two things because 190 moves. A total that
+falls without a suite being deleted means an extraction stopped
+matching, which is the defect worth gating on, and that is what
+"or an explained fall" covers -- but the invariant underneath it
+is that no suite is silently testing nothing, and a suite
+reporting 0 passed says so without reference to any recorded
+figure. A shallow repository fails rather than passes for the
+same reason: check 13 cannot tell a clean history from a history
+it never read. A check 12
 that says `NO PATTERN FILE` does not fail wave 1 -- its first two
 patterns, which are the ones that would have caught #15, still
 ran -- but it is a stated gap in the report rather than a silent

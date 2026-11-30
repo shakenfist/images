@@ -1477,7 +1477,8 @@ global git config sets `safe.directory=*`. Run as written over this
 worktree, it scanned 156 commits.
 
 The runbook grew from 1,282 lines to 1,405 in this round (to 1,492 in
-the second and 1,512 in the third, where its size is argued), against
+the second, 1,512 in the third, where its size is argued, 1,788 in the
+fifth and 1,946 in the sixth), against
 the ~700 that 6a's brief expected and the siblings' 690 to 820. The
 round's growth is the controls and the comments saying what each check
 skips and why. The original excess is mostly wave 2's briefs and the
@@ -1486,31 +1487,47 @@ recorded here rather than cut, because the comments are what tell a
 later reader which of a check's blind spots were chosen.
 
 **Wave 1, run as written over `AUDIT_RANGE=4151831^1..4151831`** (Phase
-5's landing). Re-run in full in the fourth round, on the final tree,
-because the third round had changed four of the checks the table was
-evidence for: the commands were extracted from the shipped fenced
+5's landing). Re-run in full in the **sixth** round, on the final tree.
+The fourth round's table was the first such run, but the fifth round
+then changed three of the checks it was evidence for -- check 6's key
+ordering and `UNVERSIONED`, check 9's diff grep, check 12's exclusion
+-- and the sixth round changed five more, so a ticked
+"every wave-1 command runs as written" was standing on commands that
+did not exist when it ran. The table below is the sixth-round run and
+nothing else: the commands were extracted from the shipped fenced
 blocks rather than retyped, run in order in one shell, and the whole
-run captured to a log. Every row below is from that one run. This host
-has no packaged gitleaks, so check 13 ran the pinned `v8.16.0`
-container through a shim, and the documented fallback was run as well:
+run captured to a log.
+
+This host has no packaged gitleaks, so check 13 ran the pinned
+`v8.16.0` container through a shim. The shim mounts only the
+repository and the git common directory, so the **inline** control --
+whose planted key lives in a `mktemp -d` outside both -- cannot run
+under it, and fails with `no such file or directory`. That is a
+property of running the fallback at all, not of this host, and it is
+the sixth round's second finding: the documented container fallback
+had no control of its own, so a host with no `gitleaks` had no way to
+tell the scanner's silence from its absence. The fallback block now
+carries the control with the extra mount it needs, and run as written
+it reports 161 commits and no leaks from the scan and one leak from
+the control.
 
 | Check | Output |
 |---|---|
 | setup | `AUDIT_RANGE=4151831^1..4151831`, 3 files changed, 282 insertions, 104 deletions, 3 files |
 | 1 | all eight pre-commit hooks passed |
-| 2 | ten suites, 190 passed, 0 failed; `run-tests.sh exit: 0` |
+| 2 | `All suites passed.`, `run-tests.sh exit: 0`, and the awk's `10 suites: 190 passed, 0 failed` |
 | 3 | nothing: no shellcheck finding on `build.sh`, no `tools/` script touched |
-| 4 | `build.sh` parses; `.pre-commit-config.yaml` named as having no shell shebang. The plan is excluded. The widened pathspec is why the `.yaml` is listed at all |
+| 4 | `build.sh` parses; `.pre-commit-config.yaml` named as having no shell shebang. The plans and `diskimage-builder-patches` are excluded, and this range touches neither |
 | 5 | both new disables, each with its reason on the line above |
-| 6 | 34 rows, and "every release pairs with one label version, and with one extras element per distro". The control printed `UNPAIRED`, `MULTIPLE`, `MISMATCH: release bullseye pairs with label versions 12 and 11` and `MISMATCH: distro debian release bullseye pairs with extras elements debian-12-extras and debian-old-extras`, and nothing for the two families sharing release 9 |
+| 6 | 34 rows, and "every release pairs with one label version, and with one extras element per distro". The control printed `UNPAIRED` at line 5, `MULTIPLE` at line 7, `UNVERSIONED` at line 15, then `MISMATCH: release bullseye pairs with label versions 11 and 12` and `MISMATCH: distro debian release bullseye pairs with extras elements debian-old-extras and debian-12-extras` -- both in the order the file showed the keys -- and nothing for release 9 or for trixie. The `MULTIPLE` line got no row; the second `debian:13` block did |
 | 7 | nothing for `build.sh`; the control reported `BAR` at lines 1 and 2 and nothing else -- no `late`, `patch` or `sneak` |
-| 8 | the convention grep: `RSYNC_RSH` and the three `SF_IMAGES_` names. The inventory: those three plus `BASH_COMMAND`, `LINENO` and `PIPESTATUS`. The self-assignment grep: `build.sh:241`. The sudo inventory, now `git grep`: the same nine lines, with no added sudo lines |
-| 9 | `triggers: workflow_dispatch`, and no added trigger lines |
-| 10 | `jobs, job report-build-failures: issues: write`, and no added grants |
+| 8 | the convention grep: `RSYNC_RSH` and the three `SF_IMAGES_` names. The inventory: those three plus `BASH_COMMAND`, `LINENO` and `PIPESTATUS`. The self-assignment grep: `build.sh:241`. The sudo inventory: nine lines. The diff grep: nothing |
+| 9 | the trigger inventory, one line for each of the nine workflows, exit 0; and no added trigger lines |
+| 10 | `.github/workflows/image-build.yml line 190: jobs, job report-build-failures: issues: write`, and no added grants |
 | 11 | the two comments, plus `build.sh:708` and `733` -- the one legitimate pair, which is the new baseline. No added lines |
 | 12 | nothing from either pattern. The third command printed `NO PATTERN FILE`: this host has no `~/.sf-audit-private-names` yet, which is the recorded gap rather than a pass |
-| 13 | 159 commits, no leaks; the control reported one leak; `v8.16.0`. The fallback container scanned the same 159 |
-| 14 | `build.sh`, 1179. The plan is excluded, and this range does not touch `PUSH-AUDIT.md` |
+| 13 | `false` for `--is-shallow-repository`, 162 non-merge commits, `v8.16.0`, 161 commits scanned, no leaks. 162 less this repository's one empty root commit is 161, which is the arithmetic the check's comment now records. The inline control could not run under the shim, for the reason above; the fallback block's own control reported one leak |
+| 14 | `build.sh`, 1179. The plans and the carried patches are excluded, and this range does not touch `PUSH-AUDIT.md` |
 | 15 | ten dispatch lines, all `build "${output}"` calls |
 | 16 | no markers; the two new shellcheck disables |
 | 17 | nothing: this landing touched only this plan among the docs |
@@ -1599,7 +1616,10 @@ reading the element hooks in check 7 (its awk is calibrated on
 `build.sh`'s shapes, and widening it is a new check's worth of
 controls).
 
-**`PUSH-AUDIT.md` is 1,719 lines and stays whole.** That crosses the
+**`PUSH-AUDIT.md` is 1,719 lines and stays whole.** The figure is the
+third round's and has been overtaken twice since -- 1,788 after the
+fifth round, 1,946 after the sixth -- but the argument is unchanged
+and is recorded here as the round made it. That crosses the
 1,500 that its own `source-file-size` block says needs a stated
 reason, and this is the reason. The fourth round moved this statement
 into the runbook's own "How to use this runbook", because check 14
@@ -1832,6 +1852,133 @@ fail, which are the two defects items 10 and 11 reported. That
 comparison is the control on the set: a case that passes against both
 files proves nothing about this round.
 
+**2026-12-01 (AEDT), the sixth review round on PR E** raised three
+`fix`, one `document` and six `consider` items, down from five `fix`.
+All four of the first two were taken, and five of the six `consider`
+items, every one of which was a defect in code this PR added:
+
+* **Check 8's diff grep had no pathspec** (item 1), so run over a
+  range that adds this file -- which is the range Phase 7 uses -- it
+  reported the runbook's own prose. The sudo inventory above it
+  already excluded the plans and this file; the diff grep now carries
+  the same pathspec. Measured over `origin/develop...HEAD`: eight
+  spurious hits before, none after. The review counted six; the other
+  two are in `docs/plans`, which only the plans exclusion removes.
+* **Check 9's prose baseline was the wrong fix for the right
+  finding** (item 2). The review said there are eight workflows and
+  the figure should be nine; there are nine, and the review's own list
+  omitted `renovate.yml`. But the finding underneath it is real and
+  worse than a miscount: `renovate.yml` was deleted on `develop` in
+  #62 after this baseline was pinned, so any number written in the
+  prose is wrong the moment this lands. The accepted-usage list was
+  genuinely incomplete as well -- `gitleaks.yml`'s `push`, and three
+  of the four `schedule` users unnamed. So the baseline is now
+  derived rather than restated: the first command prints each
+  workflow's trigger set, parsed as YAML, and the prose says to read a
+  diff hit against what the command printed. It also now enforces the
+  two fork-writable triggers across every workflow rather than only
+  `image-build.yml`, which a diff grep could never do for one that
+  landed before the baseline.
+* **Check 12 printed the private names it exists to keep out of the
+  record** (item 3). The review found the third command; the first two
+  have the same defect, and the comment's rule -- only a path and a
+  count may leave the auditor's machine -- is written for the whole
+  check. All three now go through `audit_private_hits`, which diffs
+  one path at a time and prints the path and a count. The review's
+  suggested `sed 's/:.*//' | sort | uniq -c` would not have worked:
+  the output of a grep over a whole-range diff carries a patch line
+  number, not a path, so there is nothing to group by. Per-path
+  diffing is what makes a path available at all.
+* **The recorded wave-1 evidence predated the checks it was evidence
+  for** (item 4). Wave 1 was re-run end to end on the final tree and
+  the table replaced; see above. The check 6 row's `12 and 11` was
+  the pre-ordering output and is now `11 and 12`, which is what the
+  deterministic walk produces.
+* Taken from `consider`: check 6 keys a `MULTIPLE` row into neither
+  half now, matching `UNPAIRED` and `UNVERSIONED`, and the control
+  gained a second `debian:13` block so the exclusion is observed
+  rather than assumed (item 6); check 12's pattern file treats `#`
+  lines as comments (item 7); check 4 excludes
+  `diskimage-builder-patches` on the argument check 14 already makes
+  (item 8); check 13 asks `--is-shallow-repository` directly and
+  records `--no-merges` beside it, and a shallow repository now fails
+  the check (item 9); and the exit condition gates on ten or more
+  suites with none reporting 0 passed, so the invariant that matters
+  does not depend on the 190 moving (item 10).
+
+Declined: committing a regression harness for the wave-1 commands
+(item 5), for the third round running. The reviewer agrees it is out
+of scope and says so; what changed this round is that its own evidence
+got stronger -- item 1 is the twentieth defect found by hand in these
+commands. It stays `tools/test-push-audit.sh` under Future work, and
+the case for doing it next rather than later is now recorded there.
+
+**A second finding came out of running it, not reading it.** The
+documented container fallback for check 13 had no control. On a host
+with no packaged `gitleaks` the container is the only binary there is,
+so it is the only one whose silence is unproven -- and the inline
+control cannot be reused, because its planted key sits in a
+`mktemp -d` the container does not mount. The fallback block now
+carries the control with that mount. The commit-count arithmetic came
+out of the same run: `git rev-list --count HEAD` is 209 and gitleaks
+reports 161, which would read as a shallow clone to the next auditor.
+The comparable figure is `--no-merges`, 162, and the remaining one is
+this repository's empty root commit, which gitleaks has no diff to
+read. That is now in the check's comment as arithmetic rather than as
+two numbers that disagree.
+
+**The round's own planted-input set is 61 cases**, up from the fifth
+round's 28, and it carries the extractor forward with one fix: the
+old quote tracking counted apostrophes, so a `'` inside a
+double-quoted string -- `"the deployment's own names"` -- left it
+believing a statement was still open, and it selected the wrong
+command. It now scans quotes properly. The cases cover check 8 over
+four planted ranges plus the pathspec mutation, check 9 over seven
+planted workflows and both YAML trigger forms, check 12 over
+seventeen planted inputs including the three that matter most -- that
+the matched private name never appears in the output, that every path
+after the first is still checked against a `-f` pattern file, and that
+a pattern which will not compile is reported rather than counted as
+zero -- check 6's control with a mutation that lets a `MULTIPLE` row
+vote again, check 4 over a carried patch and an extensionless hook,
+and check 13 over a real shallow clone.
+
+All 61 pass against this round's file. Against the fifth round's, 24
+pass, 37 fail, and ten of the signatures do not resolve at all --
+which is itself the signal that the command text changed. The 24 that
+pass against both assert behaviour this round did not touch and so
+prove nothing about it; that comparison is the control on the set. The
+harness counts an unresolved signature as a failure rather than
+letting the case pass vacuously, which is what an assertion about a
+command that could not be extracted does otherwise.
+
+**The criterion and the definition of done were re-checked against the
+final tree.** `PushAudit(blocks_dir=...).run()`, from a
+shakenfist/development checkout at f45182b, returns `pass`:
+"PUSH-AUDIT.md carries current shared blocks and is referenced from
+AGENTS.md". The ten shared blocks still have paired begin and end
+markers with `source-file-size` at v2; `pre-commit run --all-files`
+passes all eight hooks and rewrites nothing; every wave-1 fenced block
+parses under `bash -n`; no flag sits after a `--`; there is no
+reference to `origin/master`; and the branch still touches exactly
+`PUSH-AUDIT.md`, `AGENTS.md`, `PLAN-TEMPLATE.md` and this file. The
+remaining baselines were re-derived from the tree rather than
+re-read: eleven element hooks with a shell shebang, `build.sh:836`,
+the four files that name `sfyow`, nine `sudo` lines, 34 dispatch
+blocks, `build.sh` at 1,179.
+
+**The harness committed to the branch, and the branch was recovered.**
+Its fixture builder ran `cd` inside a `$(...)`, which changes only the
+subshell, so sixteen `git commit` calls meant for throwaway
+repositories landed on this branch instead. Nothing was pushed; the
+branch was put back with `git reset --soft` and the planted files
+removed, and `PUSH-AUDIT.md` was the only real change among them. The
+builder now changes the caller's directory and every commit goes
+through an `in_fixture` guard that refuses any tree outside the
+harness's temporary directory. This is recorded because a harness that
+can write to the repository under test is the kind of thing the next
+person to carry it forward should know about before running it.
+
 ### Phase 7. Push audit
 
 Status: Not started
@@ -2013,14 +2160,36 @@ into it.
 * **A regression test for `PUSH-AUDIT.md`'s wave-1 commands.** They
   are fenced Markdown, so pre-commit, shellcheck and
   `tools/run-tests.sh` never run them. Phase 6's R3 mitigation is a
-  manual run, and its first two review rounds found ten of eighteen
-  checks reporting clean on input they should have flagged. The shape is the
+  manual run, and across six review rounds that manual control found
+  **twenty-two** `fix`-level defects in them -- 6, 4, 3, 1, 5 and 3 --
+  almost every one a check reporting clean on input it should have
+  flagged, which is the single failure class the runbook is organised
+  around. The shape is the
   one the existing suites already use: a `tools/test-push-audit.sh`
   that extracts each fenced wave-1 block from the shipped file and
   runs it over a fixture repository planting the defect that check
   exists for. Phase 6 stopped short of it because it does not touch
   `tools/`. Moving the commands into that script would also be the
   seam that brings `PUSH-AUDIT.md` back under 1,500 lines.
+
+  **This is the one piece of future work here that is worth doing
+  before Phase 7 rather than after.** Phase 7 runs this runbook for
+  real, and the defect rate above is the rate at which a hand-checked
+  command is wrong -- so the audit Phase 7 produces is only as
+  trustworthy as the last round of review happened to leave the
+  commands. Two things make it cheap now rather than later. The
+  extractor exists and has been carried through three rounds (sixth
+  round note: fenced-block split, statement grouping with real quote
+  scanning, selection by unique signature), and so does a 56-case
+  planted-input set with a control showing which cases are
+  round-specific. What is left is making it survive CI:
+  `tools/run-tests.sh` globs `tools/test-*.sh`, so a harness landed
+  there runs under `actions/checkout`'s shallow detached clone, and
+  must build its own fixture repository rather than reading
+  `origin/develop`. Two further constraints the harness learned the
+  hard way: every fixture commit needs a guard that refuses a tree
+  outside the fixture directory, and an unresolved signature has to
+  fail the case rather than pass it vacuously.
 
 ### Bugs fixed during this work
 

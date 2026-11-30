@@ -30,23 +30,25 @@ can be spawned in parallel.
 The management session reviews all findings, fixes or declines
 each one in writing, and confirms the push.
 
-This file is 1,719 lines, which is past the 1,500 that its own
-embedded `source-file-size` block sets as the point a file may
-not grow without a reviewed statement of reason -- and check 14
-measures this file, so the next auditor is sent here to find
-that statement. It is this. About 270 lines are wave 2's briefs
-and the ten embedded shared blocks, which have to live in this
-file for the fleet criterion to read them. The rest is wave 1,
+This file is past the 1,500 lines that its own embedded
+`source-file-size` block sets as the point a file may not grow
+without a reviewed statement of reason. Check 14 prints the
+current figure -- the number is not restated here, because a file
+that measures itself has one baseline guaranteed to rot -- and
+sends the next auditor here to find the statement of reason. It
+is this. About 270 lines are wave 2's briefs and the ten embedded
+shared blocks, which have to live in this file for the fleet
+criterion to read them. The rest is wave 1,
 whose comments record which blind spots each check chose; the
 block itself forbids shortening a file by deleting that kind of
 comment. The seam a split would follow is wave 1's commands,
 which belong in an executable script -- the regression test
 recorded under future work in
 [docs/plans/PLAN-image-build-modernisation.md](docs/plans/PLAN-image-build-modernisation.md)
-extracts them anyway -- and moving them is a `tools/` change the
-phase that wrote this file does not make. Until then check 14
-reports this file on any change that touches it, which is the
-by-hand ratchet the block asks for.
+extracts them anyway -- and moving them is a change to `tools/`,
+which this document does not make. Until then check 14 reports
+this file on any change that touches it, which is the by-hand
+ratchet the block asks for.
 
 ### The audit range
 
@@ -139,6 +141,15 @@ outputs were all measured there. A figure that no longer matches
 is a signal to re-derive that baseline from the tree before the
 change, not a finding against the change -- the difference may be
 some earlier landing's, and only the baseline run can tell.
+
+A `grep -n` over `git diff` output numbers the patch stream, not
+the file. Checks 8, 9, 10, 11, 12, 15, 16 and 18 grep a diff, so
+a "1053" transcribed from one of them resolves to nothing in the
+tree and costs the next reader the re-derivation. A finding from
+a diff grep is written down as the path and the matched text,
+which is what locates it in the tip; the checks that read files
+whole do print real line numbers, and those are the ones
+quotable as `build.sh:241`.
 
 One per-host setup step, once, before the first audit: check 12
 reads the deployment's own hostnames from
@@ -311,10 +322,9 @@ Three things in that pair of lines have to agree: the version in
 the **label**, the **release** codename passed as the second
 argument, and the **extras element** named in the element list.
 The check below prints all three for every block and then
-asserts the one invariant that holds without a hardcoded table:
-it asserts the one invariant that holds without a hardcoded
-table. The invariant has two halves, keyed differently, and the
-difference is the point:
+asserts the one invariant that holds without a hardcoded table.
+It has two halves, keyed differently, and the difference is the
+point:
 
 * **A release determines the label version**, across every
   distro family. `bullseye` is version 11 whether the label is
@@ -352,7 +362,16 @@ one block does not show the others.
 # borrowing the previous block's label, which would print a
 # plausible row and test the invariant against the wrong version.
 # A line naming two extras elements is reported as MULTIPLE, for
-# the same reason: the row would show only the first.
+# the same reason: the row would show only the first. A label
+# with no :version is reported as UNVERSIONED and keyed into
+# neither half: keying the invariant on the empty string it
+# derives would print a MISMATCH naming an empty version, which
+# reads as the check malfunctioning rather than as what it found.
+#
+# The END block walks the keys in the order the file first showed
+# them, not awk's hash order, so the MISMATCH lines and the two
+# values of a pair come out the same way on every host and the
+# control's expected output below is comparable literally.
 check6() {
     awk '
         /^ *output="\/srv\/sf-images\/output\// {
@@ -374,18 +393,28 @@ check6() {
                 printf "MULTIPLE: build call at line %d names more than one extras element\n", FNR
                 bad = 1
             }
-            version = label
-            sub(/^[^:]*:?/, "", version)
             distro = label
             sub(/:.*/, "", distro)
+            if (label !~ /:/) {
+                printf "UNVERSIONED: build call at line %d has label %s, which carries no :version\n", FNR, label
+                bad = 1
+                label = ""
+                next
+            }
+            version = label
+            sub(/^[^:]*:/, "", version)
             printf "%-22s %-10s %-18s %s\n", label, release, extras, version
-            seen[distro "|" release "|" version "|" extras] = 1
+            skey = distro "|" release "|" version "|" extras
+            if (!(skey in seen)) {
+                seen[skey] = 1
+                order[++n] = skey
+            }
             label = ""
         }
         END {
             print ""
-            for (k in seen) {
-                split(k, f, "|")
+            for (i = 1; i <= n; i++) {
+                split(order[i], f, "|")
                 if (!(f[2] in rv)) rv[f[2]] = f[3]
                 else if (rv[f[2]] != f[3]) {
                     printf "MISMATCH: release %s pairs with label versions %s and %s\n", \
@@ -393,8 +422,8 @@ check6() {
                     bad = 1
                 }
             }
-            for (k in seen) {
-                split(k, f, "|")
+            for (i = 1; i <= n; i++) {
+                split(order[i], f, "|")
                 key = f[1] "|" f[2]
                 if (!(key in re)) re[key] = f[4]
                 else if (re[key] != f[4]) {
@@ -412,14 +441,18 @@ check6() {
 check6 build.sh
 
 # The control: the historical defect, a build call with no
-# output= of its own, one naming two extras elements, and two
-# distro families sharing the bare release number 9. It must
-# print two MISMATCH lines for the historical defect -- release
-# bullseye with versions 11 and 12, and distro debian release
-# bullseye with two extras elements -- plus one UNPAIRED and one
-# MULTIPLE, and nothing at all for release 9, which is the
-# negative half: a MISMATCH there means the extras key has lost
-# its distro and the check now fires on correct blocks.
+# output= of its own, one naming two extras elements, a label
+# with no :version, and two distro families sharing the bare
+# release number 9. It must print, in this order, one UNPAIRED,
+# one MULTIPLE, one UNVERSIONED, then two MISMATCH lines for the
+# historical defect -- release bullseye with versions 11 and 12,
+# then distro debian release bullseye with debian-old-extras and
+# debian-12-extras -- and nothing at all for release 9, which is
+# the negative half: a MISMATCH there means the extras key has
+# lost its distro and the check now fires on correct blocks. The
+# order is part of the expectation because the END block walks
+# the keys as the file showed them; if it varies between runs,
+# that ordering has been lost.
 # A clean verdict here means the awk has stopped matching
 # build.sh's shape, and its clean verdict above means nothing.
 # check6 exits non-zero on any of these, so it is called last in
@@ -435,7 +468,9 @@ printf '%s\n' \
     '    output="/srv/sf-images/output/rocky:9/rocky-9.qcow2"' \
     '    build "${output}" 9 3 "utilities rocky-extras debian"' \
     '    output="/srv/sf-images/output/almalinux:9/almalinux-9.qcow2"' \
-    '    build "${output}" 9 3 "utilities alma-extras debian"' | \
+    '    build "${output}" 9 3 "utilities alma-extras debian"' \
+    '    output="/srv/sf-images/output/debian/debian.qcow2"' \
+    '    build "${output}" sid 3 "utilities debian"' | \
     check6 -
 ```
 
@@ -620,13 +655,16 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" | \
 ### 9 to 13: the workflow and the secrets
 
 ```
-# 9. A trigger added to image-build.yml. That file's header
-# forbids push, pull_request, pull_request_target and schedule,
-# now or later, and the reason is in the header: the job runs
-# build.sh as root on a self-hosted VM whose runner holds a key
-# reaching every node in the CI mesh, so code a fork can get onto
-# one reaches the whole mesh. It is dispatch-only, which means
-# only someone with write access can start it. The first command
+# 9. A trigger added to any workflow. image-build.yml is the one
+# that must stay dispatch-only: its header rules out every other
+# trigger, now or later -- it names push, pull_request and
+# schedule, and the reason it gives rules out pull_request_target
+# and workflow_run with them. That reason is in the header: the
+# job runs build.sh as root on a self-hosted VM whose runner
+# holds a key reaching every node in the CI mesh, so code a fork
+# can get onto one reaches the whole mesh. It is dispatch-only,
+# which means only someone with write access can start it. The
+# first command
 # is the one to believe: it parses the whole file, not just the
 # diff, because a trigger that was already there is just as wrong,
 # and it reads the trigger set as YAML rather than as text, so
@@ -635,8 +673,25 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" | \
 # today. PyYAML reads the bare key on as the boolean true, which
 # is why both are looked up. A missing or empty trigger set is
 # reported rather than crashing, and a forbidden set exits
-# non-zero as well as saying so. The diff grep shows where a
-# trigger came in.
+# non-zero as well as saying so.
+#
+# The diff grep reads every workflow, not just that one, because
+# the risk is not confined to it. There are nine workflows here:
+# ci.yml and gitleaks.yml already run on pull_request,
+# codeql-analysis.yml on push and pull_request, and
+# pr-re-review.yml and pr-retest.yml on issue_comment, from where
+# they push commits to the branch. So a hit is read against the
+# file it landed in. In image-build.yml it is the first command's
+# verdict restated. pull_request_target and workflow_run are the
+# two that hand code from a fork a write-scoped context, so a hit
+# on either is a finding wherever it landed. push, pull_request,
+# schedule and issue_comment are existing accepted usage in the
+# files named above, and a hit on one is either a new workflow --
+# in which case the whole trigger set is what to read -- or a
+# trigger added to a file that did not carry it. Check 10's diff
+# grep already reads this directory whole for permissions keys;
+# the narrower scope here was an oversight rather than a
+# decision.
 "${PYTHON}" -I -c '
 import sys, yaml
 doc = yaml.safe_load(open(sys.argv[1]))
@@ -651,8 +706,8 @@ if names != ["workflow_dispatch"]:
     sys.exit(1)
 ' .github/workflows/image-build.yml
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
-    -- '.github/workflows/image-build.yml' | \
-    grep -nE '^\+([[:space:]]*(-[[:space:]]+)?(push|pull_request|pull_request_target|schedule)\b|on:)'
+    -- '.github/workflows/*.yml' | \
+    grep -nE '^\+([[:space:]]*(-[[:space:]]+)?(push|pull_request|pull_request_target|workflow_run|schedule|issue_comment)\b|on:)'
 
 # 10. Which job in image-build.yml is granted issues:. The
 # answer today is one job, report-build-failures, which runs on a
@@ -722,17 +777,28 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # in the third command's pattern file.
 #
 # No private name may be written into this file -- not into a
-# pattern, not as an example. The first two commands exclude
-# PUSH-AUDIT.md, because the second pattern names examples and
-# would otherwise match itself, which makes this file the one
-# place check 12 cannot see; gitleaks (check 13) reads it but
-# does not match hostnames either. So a private name added to a
-# pattern here would be committed to a public repository and
-# invisible to the check that exists to stop exactly that. The
-# pattern file is read by path from outside the repository
-# instead, and the third command deliberately does not exclude
-# this file, so a private name that reaches it anyway is
-# reported.
+# pattern, not as an example -- so all three commands read this
+# file like any other. Excluding it would make the runbook the
+# one place check 12 cannot see, which is where a private name
+# committed to a public repository would then be invisible to the
+# check that exists to stop exactly that; gitleaks (check 13)
+# reads this file but does not match hostnames. Being in scope
+# constrains how the patterns and the examples below are written:
+# the addresses are escaped dots and bounded quantifiers, which
+# cannot match their own source text, and the host-name examples
+# are written as sfyow.<domain> and <host>.stillhq.com, which
+# have no host-shaped label before the dot and so cannot either.
+# An example that does match is the finding, not a false
+# positive. The deployment's own names go in the third command's
+# pattern file, which is read by path from outside the repository
+# for the same reason.
+#
+# What a hit from this check is allowed to leave the auditor's
+# machine is the path and a count. The matched text is the
+# private name, and the audit record ends up in a pull request on
+# a public repository, so the report carries where to look and
+# how many, never the matching line -- which is why check 13
+# passes gitleaks --redact.
 #
 # The optional group in the first pattern is what lets an address
 # be the first thing on the added line.
@@ -748,9 +814,9 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # to wave through. The finding is a new host name, address or
 # path -- sfyow.<domain>, <host>.stillhq.com -- not a new mention
 # of a name the repository already publishes.
-git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- ':(exclude)PUSH-AUDIT.md' | \
+git diff "${AUDIT_RANGE:-origin/develop...HEAD}" | \
     grep -nE '^\+(.*[^0-9.])?(10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3})'
-git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- ':(exclude)PUSH-AUDIT.md' | \
+git diff "${AUDIT_RANGE:-origin/develop...HEAD}" | \
     grep -niE '^\+.*([a-z0-9-]+\.(home|lan|internal|local|localdomain)\b|[a-z0-9-]+\.stillhq\.com\b|\b(sfyow|sfcbr)\.[a-z])'
 
 # The deployment's own names, one extended regex per line, read
@@ -839,9 +905,10 @@ docker run --rm \
 # are the plans, being records rather than something a change
 # keeps re-reading, and diskimage-builder-patches, which is
 # carried upstream text this repository does not author.
-# Selecting by extension, as this did, left a new long file of
-# any other type unmeasured. wc measures each
-# touched file whole, not the branch's hunks. This repository has
+# Every touched file is measured rather than a list of
+# extensions, because selecting by extension left a long file of
+# any other type unmeasured. wc measures each touched file whole,
+# not the branch's hunks. This repository has
 # not adopted the size ratchet that would check this on every
 # commit, so the auditor applies the rule by hand and 2a judges
 # what this prints. -z/-0 because a path with a space in it would
@@ -1284,9 +1351,11 @@ want: a configuration reference, a runbook, a deep dive on one
 part of the build. Two files are the exception and both are
 small on purpose.
 
-**`AGENTS.md` is 21 lines and `ARCHITECTURE.md` is 78.**
-`AGENTS.md` is loaded into every session, so every line it
-carries costs context on every task in this repository;
+**`AGENTS.md` is around 23 lines and `ARCHITECTURE.md` around
+78** -- `wc -l AGENTS.md ARCHITECTURE.md` for the figures as the
+diff leaves them, rather than trusting these. `AGENTS.md` is
+loaded into every session, so every line it carries costs
+context on every task in this repository;
 `ARCHITECTURE.md` is what a reader opens first to find out what
 the shape of the thing is. A diff that grows either is a finding
 until it is argued, and the argument has to be that the content

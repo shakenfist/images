@@ -1707,6 +1707,131 @@ about thirty lines of awk, and it is the reason this round could
 re-run wave 1 end to end against the shipped text instead of a
 retyped copy. Phase 7 should cost the test on that basis.
 
+**2026-12-01 (AEDT), the fifth review round on PR E** raised five
+`fix` and seven `consider` items, up from one `fix` and ten
+`consider`. All five `fix` items and six of the seven `consider`
+items were taken.
+
+Two of the `fix` items were the same shape, and the same shape as
+round 4's: a check scoped narrower than the risk it exists for.
+
+* **Check 9 read only `image-build.yml`.** Its YAML parse is right
+  to -- that is the one file which must stay dispatch-only -- but its
+  diff grep inherited the same pathspec, so a `pull_request_target:`
+  added to `ci.yml` or `gitleaks.yml`, the highest-value trigger
+  addition in a repository whose runner holds a key reaching the CI
+  mesh, was reported by no wave-1 check at all. Check 10 had already
+  widened its own diff grep to `.github/workflows/*.yml`, which is
+  what makes this an oversight rather than a decision. The grep now
+  reads every workflow and carries `workflow_run` and
+  `issue_comment` as well, with the comment saying how to read a
+  hit: `pull_request_target` and `workflow_run` are findings wherever
+  they land, and the rest are read against the file they landed in,
+  where `pull_request` in `ci.yml` and `gitleaks.yml` and
+  `issue_comment` in the two PR workflows are accepted usage.
+* **Check 12 excluded `PUSH-AUDIT.md` from both of its greps.** Round
+  4 kept that exclusion on the grounds that the host-name pattern
+  names examples and would match itself. It does not. The addresses
+  are escaped dots and bounded quantifiers, which cannot match their
+  own source text, and the examples are written `sfyow.<domain>` and
+  `<host>.stillhq.com`, which carry no host-shaped label before the
+  dot -- verified both ways by the planted-input set below. So the
+  exclusion bought nothing and cost the one real gap: an address
+  pasted into the runbook as an example was caught only by the third
+  command, which needs `~/.sf-audit-private-names` and whose absence
+  explicitly does not fail wave 1, so on a fresh host that was a
+  silent pass on exactly #15. All three commands now read this file,
+  and being in scope is what constrains how the patterns and the
+  examples are written: an example that matches is the finding.
+
+The three remaining `fix` items were a duplicated clause in check 6's
+prose, check 14's comment still describing the extension pathspec
+round 4 removed from the command it sits above, and 2c's brief saying
+`AGENTS.md` is 21 lines when this PR's own two-line addition makes it
+23. The brief now carries the measurement -- around 23 and around 78,
+with `wc -l` named -- rather than two literals that go stale the next
+time either file is touched.
+
+Six `consider` items were taken, all of them defects in what this
+phase introduces rather than observations about existing code:
+
+* **Check 6's output was in awk's hash order.** Both halves of the
+  invariant walked `for (k in seen)`, so the order of the MISMATCH
+  lines and of the two values within a pair was undefined. The
+  control's recorded expectation said "versions 11 and 12" while a
+  run had printed "12 and 11", which under this file's own rule --
+  treat a disagreeing baseline as a signal to re-derive -- is a false
+  alarm every time an auditor compares strictly. The END block now
+  walks the keys in the order the file first showed them, which
+  makes the control's expected output comparable literally; it was
+  stable over twenty runs, and the control's comment says the order
+  is part of the expectation.
+* **Check 6 keyed the invariant on an empty version.** A label with
+  no `:version` -- an output path of `/srv/sf-images/output/debian/`
+  -- derived the empty string and then paired with it, so a block
+  that was unlabelled either passed quietly or produced a MISMATCH
+  naming an empty version, which reads as the check malfunctioning
+  rather than as what it found. It is now reported as `UNVERSIONED`
+  with its line number and keyed into neither half, consistent with
+  `UNPAIRED` and `MULTIPLE`, and the control plants one.
+* **Check 12's hits were going into the audit record.** The third
+  command prints matching diff lines, which by construction are the
+  deployment's private hostnames, and the audit record ends up on a
+  pull request on a public repository. Check 13 already passes
+  gitleaks `--redact`; check 12 now says its hits are reported as the
+  path and a count, never the matching line.
+* **Diff-grep line numbers are patch offsets.** Checks 8, 9, 10, 11,
+  12, 15, 16 and 18 pipe `git diff` into `grep -nE`, so a number
+  transcribed from one of them resolves to nothing in the tree, while
+  the checks that read files whole print real ones. Wave 1's preamble
+  now says so once, and says a finding from a diff grep is written
+  down as the path and the matched text.
+* **The file no longer states its own line count.** The preamble
+  opened with "This file is 1,719 lines", which check 14 already
+  prints and which is wrong after the next edit -- the one baseline in
+  the file guaranteed to rot. The exact figures that are the baseline
+  a check compares against (`build.sh` at 1,179, `set -x` at 708 and
+  733, `build.sh:241` and `:836`) are kept, because those carry
+  information. For the record, the file is **1,788 lines** after this
+  round.
+* **The size argument carried plan history.** "a `tools/` change the
+  phase that wrote this file does not make" is provenance in a live
+  document, which the embedded `plan-references-in-code` block
+  discourages; it now states the constraint, and keeps the plan link
+  for the regression test, which is legitimately unbuilt work.
+
+Declined: committing this round's verification harness, which is the
+review's item 9. `tools/run-tests.sh` globs `tools/test-*.sh`, so a
+harness landed there is a CI suite, and this one clones the
+repository and reads `origin/develop`, neither of which survives
+`actions/checkout`'s shallow detached clone. Making it survive is
+`tools/test-push-audit.sh`, the recorded future work, and it is a
+`tools/` change this phase does not make. What is recorded instead is
+the method, below.
+
+**The round's own planted-input set is 28 cases**, up from the fourth
+round's 26, and the extractor is worth carrying forward in the form
+it reached here: it splits the shipped file on its fences, groups each
+block's non-comment lines into whole statements -- a statement
+continues while its line ends in `\` or `|` -- and then selects a
+statement by a signature substring that occurs exactly once in the
+file, aborting if it matches none or several. Selecting by signature
+rather than by line number is what lets the harness survive an edit
+to the runbook, and refusing an ambiguous signature is what stops it
+silently testing the wrong command. The cases cover check 9 over five
+workflows, check 12 over the runbook and `README.md` with the
+accepted bare names as negatives, check 6's control and two mutations
+of `build.sh`, and check 14 over a long `.yaml` file, a long
+extensionless element hook and an excluded plan.
+
+All 28 pass against this round's file. Run against the fourth
+round's, six cases cannot even be extracted -- check 9's command text
+changed, which is itself the signal that it did -- four of check 12's
+fail, which is the blind spot item 2 reported, and five of check 6's
+fail, which are the two defects items 10 and 11 reported. That
+comparison is the control on the set: a case that passes against both
+files proves nothing about this round.
+
 ### Phase 7. Push audit
 
 Status: Not started

@@ -244,3 +244,17 @@ looks like. The VM has 200 GB of disk and nothing else on it, so
 building on disk beats renting a bigger VM, where the pair would still
 be uncapped. It is set in `build.sh` rather than in the workflow so a
 hand run on a small VM builds the way CI does.
+
+## Dependency updates
+
+Renovate does not run from a workflow in this repository. It runs
+centrally, from `shakenfist/development`'s fleet runner, over every
+repository in the organisation, and `renovate.json` extends that
+repository's `renovate-fleet` preset, which holds the shared policy: the
+schedule, the 3-day `minimumReleaseAge`, automerge off, the pre-commit
+manager and SHA pins for third-party actions. [The Renovate
+audit](https://github.com/shakenfist/development/blob/main/docs/audits/renovate.md)
+describes the runner, its cadence and the preset. `renovate.json`
+carries nothing beyond the preset. Do not add a per-repository Renovate
+workflow back: two Renovate instances over one repository race on branch
+creation.

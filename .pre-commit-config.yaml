@@ -5,9 +5,9 @@
 # Install with: pip install pre-commit && pre-commit install
 # Run manually: pre-commit run --all-files
 #
-# renovate.json enables renovate's pre-commit manager, so the
-# revisions below arrive as pull requests rather than being bumped by
-# hand.
+# The fleet preset that renovate.json extends enables renovate's
+# pre-commit manager, so the revisions below arrive as pull requests
+# rather than being bumped by hand.
 
 repos:
   - repo: https://github.com/rhysd/actionlint

@@ -142,6 +142,19 @@ is a signal to re-derive that baseline from the tree before the
 change, not a finding against the change -- the difference may be
 some earlier landing's, and only the baseline run can tell.
 
+Two shapes of check appear below, and their silence means
+different things. A check that greps the diff reports by printing,
+and its silence is accounted for by the range totals in the setup:
+no files in the range, no output. A check that parses a file whole
+can instead stop matching that file and report nothing having read
+nothing, which is indistinguishable from a pass. Every one of
+those says what a full read produces, so that there is something
+to compare against: checks 6 and 7 print a census of what they
+parsed and fail below a floor, 8, 10, 11 and 14 state here what a
+full read prints, and 13 asks `--is-shallow-repository` directly
+rather than inferring it. A check added later that reads a file
+whole states one of those too.
+
 A `grep -n` over `git diff` output numbers the patch stream, not
 the file. Checks 8, 9, 10, 11, 12, 15, 16 and 18 grep a diff, so
 a "1053" transcribed from one of them resolves to nothing in the
@@ -169,6 +182,18 @@ own controls, where the finding is the point. That is the first
 thing to deal with when the recorded future work extracts these
 commands into a script.
 
+They assume a GNU userland as well as bash -- GNU `grep`, `awk`,
+`coreutils` and `git`. Most of that would fail loudly on a BSD or
+macOS host, but one case does not: check 8's self-assignment grep
+uses an ERE back-reference (`\2`), which POSIX does not define for
+`grep -E` and which a BSD grep reads as a literal `2`. It then
+matches nothing and reads as a pass, which is this file's own
+worst failure class. `grep -c` returning a bare count with `-f`,
+`xargs -0r`, `comm`, `sort -rn` and `git grep -I` are
+GNU/Linux-shaped the same way. The Debian build host and the
+hosted runners both are a GNU userland; run the audit on one of
+them.
+
 First, the setup the checks below depend on:
 
 ```
@@ -193,15 +218,19 @@ git diff --name-only "${AUDIT_RANGE:-origin/develop...HEAD}" | wc -l
 # things, so the audit uses the version the pre-commit hook uses,
 # read from .pre-commit-config.yaml rather than restated here:
 # renovate bumps the hook's rev in that file and cannot see this
-# one. The ":?" guards make an empty read or a failed mktemp stop
-# the command that uses it, rather than install whatever pip
-# picks or build the venv at /venv.
+# one. PyYAML is deliberately unpinned, which is the mirror image
+# of the same reasoning: any 6.x reads a trigger set identically,
+# so a version written here would be a baseline nothing bumps and
+# nothing checks, which is the kind this file argues against. The
+# ":?" guards make an empty read or a failed mktemp stop the
+# command that uses it, rather than install whatever pip picks or
+# build the venv at /venv.
 SHELLCHECK_REV="$(awk '/shellcheck-py\/shellcheck-py/ { f = 1 }
     f && /rev:/ { sub(/^v/, "", $2); print $2; exit }' .pre-commit-config.yaml)"
 AUDIT_VENV="$(mktemp -d)"
 python3 -m venv "${AUDIT_VENV:?mktemp failed}/venv"
 "${AUDIT_VENV}/venv/bin/pip" install --quiet \
-    "shellcheck-py==${SHELLCHECK_REV:?no shellcheck-py rev in .pre-commit-config.yaml}" pyyaml==6.0.2
+    "shellcheck-py==${SHELLCHECK_REV:?no shellcheck-py rev in .pre-commit-config.yaml}" pyyaml
 SHELLCHECK="${AUDIT_VENV}/venv/bin/shellcheck"
 PYTHON="${AUDIT_VENV}/venv/bin/python3"
 ```
@@ -277,6 +306,15 @@ git diff --name-only -z --diff-filter=d \
 # passes or fails by accident -- and a file it skips is named,
 # not silently passed.
 #
+# The shebangs it recognises are the sh family bash -n can
+# actually parse, by exact basename: sh, bash, dash and ksh.
+# Anything else -- a #!/bin/zsh, a versioned #!/usr/bin/ksh93, a
+# non-shell interpreter -- is named as unchecked rather than
+# handed to bash -n, which would fail it on syntax bash does not
+# share and so report a defect that is not there. Nothing in the
+# tree carries a non-bash shebang today, so a named shell file
+# here is the change's.
+#
 # There is deliberately almost no pathspec: a script added
 # anywhere else -- a new top-level file, a .github/ helper, a
 # tools/ file without the .sh suffix -- is otherwise never
@@ -292,23 +330,34 @@ git diff --name-only -z --diff-filter=d \
     "${AUDIT_RANGE:-origin/develop...HEAD}" \
     -- . ':(exclude)docs/plans' ':(exclude)diskimage-builder-patches' | \
     while IFS= read -r -d '' f; do
-        if head -n1 "${f}" | grep -qE '^#!.*[/ ](ba)?sh([[:space:]]|$)'; then
+        if head -n1 "${f}" | grep -qE '^#!.*[/ ](ba|da|k)?sh([[:space:]]|$)'; then
             bash -n "${f}"
         else
             echo "${f}: no shell shebang, not syntax-checked"
         fi
     done
 
-# 5. A new "# shellcheck disable" and the line above it. The
+# 5. A new "# shellcheck disable" and the lines above it. The
 # reason goes on the preceding line, as build.sh's two do, or
 # after the directive, as tools/'s do; a suppression with
 # neither is a blanket disable in disguise, and the reason is
 # what a later reader needs in order to tell a deliberate
-# word-split from a quoting bug. -U1 is what makes the preceding
-# line available to read.
-git diff -U1 "${AUDIT_RANGE:-origin/develop...HEAD}" \
+# word-split from a quoting bug. -U3 and a three-line buffer
+# rather than -U1: a multi-line rationale sits two or three
+# unchanged lines above the directive, and with one line of
+# context such a suppression prints a blank or unrelated line and
+# reads as reason-free, which costs a re-derivation against the
+# file every time. The diff's own headers are not buffered -- a
+# hunk header above a directive would print as its reason.
+git diff -U3 "${AUDIT_RANGE:-origin/develop...HEAD}" \
     -- 'build.sh' 'tools/*.sh' 'elements/*' | \
-    awk '/^\+.*# shellcheck disable/ { print prev; print; print "--" } { prev = $0 }'
+    awk '/^(@@|\+\+\+ |--- |diff |index )/ { next }
+         /^\+.*# shellcheck disable/ {
+             for (i = 1; i <= 3; i++) if (p[i] != "") print p[i]
+             print
+             print "--"
+         }
+         { p[1] = p[2]; p[2] = p[3]; p[3] = $0 }'
 ```
 
 ### 6: a release paired with the wrong element
@@ -382,8 +431,30 @@ one block does not show the others.
 # them, not awk's hash order, so the MISMATCH lines and the two
 # values of a pair come out the same way on every host and the
 # control's expected output below is comparable literally.
+#
+# The first argument is a floor on how many blocks the awk has to
+# parse before its verdict means anything. If the build-call
+# pattern stops matching -- a rename to build "${out}", a wrapper
+# function, a different indent -- the awk records no rows, nothing
+# is UNPAIRED because nothing was paired, and the END block prints
+# the clean verdict having read nothing at all. That is a false
+# clean on the one defect this check exists for, and the control
+# cannot catch it: the control proves the awk still parses the
+# shape the control hardcodes, not the shape build.sh has now.
+# build.sh holds 34 dispatch blocks today, so its floor is 30; the
+# control's own input is five well-formed blocks, so it passes 0
+# and reads its census line instead.
 check6() {
-    awk '
+    # A non-numeric first argument means the floor was left off the
+    # call, and the awk would then read stdin and hang rather than
+    # report anything at all.
+    case "$1" in '' | *[!0-9]*)
+        echo "check6: the first argument is the floor, a number" >&2
+        return 2 ;;
+    esac
+    floor="$1"
+    shift
+    awk -v floor="${floor}" '
         /^ *output="\/srv\/sf-images\/output\// {
             label = $0
             sub(/^ *output="\/srv\/sf-images\/output\//, "", label)
@@ -416,6 +487,7 @@ check6() {
             version = label
             sub(/^[^:]*:/, "", version)
             printf "%-22s %-10s %-18s %s\n", label, release, extras, version
+            rows++
             skey = distro "|" release "|" version "|" extras
             if (!(skey in seen)) {
                 seen[skey] = 1
@@ -425,6 +497,12 @@ check6() {
         }
         END {
             print ""
+            printf "%d dispatch block(s) parsed.\n", rows
+            if (rows < floor) {
+                printf "EXTRACTION FAILED: %d parsed against a floor of %d; the awk no longer matches the file\n", \
+                    rows, floor
+                bad = 1
+            }
             for (i = 1; i <= n; i++) {
                 split(order[i], f, "|")
                 if (!(f[2] in rv)) rv[f[2]] = f[3]
@@ -450,14 +528,15 @@ check6() {
         }
     ' "$@"
 }
-check6 build.sh
+check6 30 build.sh
 
 # The control: the historical defect, a build call with no
 # output= of its own, one naming two extras elements, a label
 # with no :version, and two distro families sharing the bare
 # release number 9. It must print, in this order, one UNPAIRED,
-# one MULTIPLE, one UNVERSIONED, then two MISMATCH lines for the
-# historical defect -- release bullseye with versions 11 and 12,
+# one MULTIPLE, one UNVERSIONED, then a census of five dispatch
+# blocks parsed, then two MISMATCH lines for the historical
+# defect -- release bullseye with versions 11 and 12,
 # then distro debian release bullseye with debian-old-extras and
 # debian-12-extras -- and nothing at all for release 9 or for
 # trixie, which are the two negative halves. A MISMATCH on
@@ -493,10 +572,12 @@ printf '%s\n' \
     '    build "${output}" 9 3 "utilities alma-extras debian"' \
     '    output="/srv/sf-images/output/debian/debian.qcow2"' \
     '    build "${output}" sid 3 "utilities debian"' | \
-    check6 -
+    check6 0 -
 ```
 
-Read the printed table as well as the verdict. The invariant
+Read the printed table as well as the verdict: 34 rows today, and
+the census line above the verdict says how many the awk actually
+parsed, which is what the floor is checked against. The invariant
 cannot catch a block that is the only one of its release -- a new
 distro added wrong is wrong consistently -- so for anything the
 diff adds or changes, check the codename against the version by
@@ -540,9 +621,29 @@ past later.
 # early on a heredoc body that happens to contain the word, and
 # resume reading the body -- Python, in build.sh's case -- as
 # shell, which is the false-positive class the skips exist for.
-# It reports nothing today, so any output is the change's.
+#
+# The first argument is a floor on how much the awk read, for the
+# reason check 6 has one. This check's pass output used to be
+# silence, which is also what it prints if its top-level scan
+# stops reading usefully -- a top level that became indented, or a
+# heredoc skip that swallows the remainder -- and as with check 6
+# the control exercises the control's own input rather than
+# build.sh's shape. So it now always prints a census of what it
+# read, on every file, and fails outright below a floor.
+# build.sh yields 15 top-level assignments and 11 references
+# today, so its floor is 20 against the sum; the touched tools/
+# scripts and the control are too small and too various for a
+# floor, and get 0 and their census line. It reports no findings
+# today, so anything beyond the census lines is the change's.
 check7() {
-    awk -v F="$1" '
+    # A non-numeric first argument means the floor was left off the
+    # call, and the awk would then read stdin and hang rather than
+    # report anything at all.
+    case "$1" in '' | *[!0-9]*)
+        echo "check7: the first argument is the floor, a number" >&2
+        return 2 ;;
+    esac
+    awk -v F="$2" -v floor="$1" '
         in_doc { if ($0 ~ (dash ? "^\t*" term "$" : "^" term "$")) in_doc = 0; next }
         /^[ \t]*#/ { next }
         !/\(\(/ && match($0, /(^|[^<])<<-?[ \t]*["\047]?[A-Za-z_][A-Za-z0-9_]*/) {
@@ -556,17 +657,24 @@ check7() {
             s = $0
             while (match(s, /\$\{?[A-Za-z_][A-Za-z0-9_]*/)) {
                 n = substr(s, RSTART, RLENGTH); gsub(/[$\{]/, "", n)
-                if (!(n in ref)) ref[n] = FNR
+                if (!(n in ref)) { ref[n] = FNR; nref++ }
                 s = substr(s, RSTART + RLENGTH)
             }
             s = $0
             while (match(s, /[A-Za-z_][A-Za-z0-9_]*=/)) {
                 n = substr(s, RSTART, RLENGTH - 1)
-                if (!(n in asgn)) asgn[n] = FNR
+                if (!(n in asgn)) { asgn[n] = FNR; nasgn++ }
                 s = substr(s, RSTART + RLENGTH)
             }
         }
         END {
+            printf "%s: %d top-level assignment(s) and %d reference(s) read\n", \
+                F, nasgn, nref
+            if (nasgn + nref < floor) {
+                printf "%s: EXTRACTION FAILED: %d read against a floor of %d; the awk no longer matches the file\n", \
+                    F, nasgn + nref, floor
+                bad = 1
+            }
             if (in_doc) {
                 printf "%s: heredoc opened at line %d is never closed by %s; nothing after it was read\n", \
                     F, in_doc, term
@@ -580,9 +688,9 @@ check7() {
                 }
             exit (bad ? 1 : 0)
         }
-    ' "$1"
+    ' "$2"
 }
-check7 build.sh
+check7 20 build.sh
 # -z and read -d '' for the same reason as checks 3 and 4: an
 # unquoted $(git diff ...) splits a path on whitespace and
 # glob-expands it.
@@ -590,7 +698,7 @@ git diff --name-only -z --diff-filter=d \
     "${AUDIT_RANGE:-origin/develop...HEAD}" \
     -- 'tools/*.sh' ':(exclude)tools/test-*.sh' | \
     while IFS= read -r -d '' f; do
-        check7 "${f}"
+        check7 0 "${f}"
     done
 
 # The control: the #22 shape, then a heredoc body and a comment
@@ -598,8 +706,8 @@ git diff --name-only -z --diff-filter=d \
 # plain << body holding a tab-indented copy of its own
 # terminator -- which bash does not treat as the terminator, so
 # the skip has to run on to the column-zero one. It must report
-# BAR used at line 1 and first assigned at line 2, and nothing
-# else: a report of late or patch means the heredoc or the
+# its census line, then BAR used at line 1 and first assigned at
+# line 2, and nothing else: a report of late or patch means the heredoc or the
 # comment is being read as shell, and a report of sneak means an
 # indented terminator ended a non-dash heredoc early. check7
 # exits non-zero when it reports anything, so this call's status
@@ -620,7 +728,7 @@ printf '%s\n' \
     'late=1' \
     'patch=1' \
     'sneak=1' > "${control:?mktemp failed}/control.sh"
-check7 "${control}/control.sh"
+check7 0 "${control}/control.sh"
 rm -rf "${control:?}"
 
 # 8. A sudo invocation that assumes an environment variable
@@ -662,6 +770,9 @@ rm -rf "${control:?}"
 # a name outside both lists is the finding. The third covers what
 # the second subtracts, a name assigned from itself -- X="${X:-d}"
 # reads X from the environment even though the file assigns it.
+# Its \2 is a GNU grep back-reference, which is the one command
+# here that goes quiet rather than loud on a non-GNU grep: see the
+# preamble.
 # Today it prints line 241, where LOKI_URL is handed to the Loki
 # shipper's environment, which is not an environment read.
 grep -oE 'SF_IMAGES_[A-Z_]+|RSYNC_RSH' build.sh | sort -u
@@ -718,6 +829,16 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # file restating a list that goes stale on the next landing. The
 # figure to compare against is the one the command printed, not a
 # number written here.
+#
+# A FORBIDDEN on pull_request_target or workflow_run is a verdict
+# wherever the trigger sits, and there is no false positive today:
+# no workflow carries either. Should one ever legitimately need
+# workflow_run -- a post-CI reporting workflow on a hosted runner,
+# say -- that is recorded as an accepted exception in a comment
+# above the trigger, naming this check, exactly as check 6's
+# MISMATCH is, so the next auditor can tell it from a regression.
+# Editing this Python mid-audit is not the answer; without the
+# comment, wave 1 hard-fails with nothing saying why.
 #
 # The diff grep then says which file gained a trigger in this
 # range. In image-build.yml that is the first command's verdict
@@ -1112,7 +1233,10 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- 'build.sh' | \
 
 Exit condition: wave 1 passes when the range totals recorded in
 the setup are non-zero and match the range being audited,
-`pre-commit` is clean, `tools/run-tests.sh` reports an exit of 0,
+`pre-commit` is clean, checks 6 and 7 report a census at or above
+their floors -- 34 dispatch blocks and 15 assignments with 11
+references today, which is what the floors of 30 and 20 are set
+under -- `tools/run-tests.sh` reports an exit of 0,
 ten or more suites with no suite reporting 0 passed, and a total
 of 190 or an explained fall, check 13 reports a non-shallow
 repository, checks 3, 4, 6, 7, 9 and 10 report what they report

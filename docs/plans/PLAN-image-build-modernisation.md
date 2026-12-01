@@ -1979,6 +1979,146 @@ harness's temporary directory. This is recorded because a harness that
 can write to the repository under test is the kind of thing the next
 person to carry it forward should know about before running it.
 
+**2026-12-01 (AEDT), the seventh review round on PR E** raised one
+`fix`, one `document`, six `consider` and four `none` items, down from
+three `fix`. Both of the first two were taken and five of the six
+`consider` items. The `fix` item and `consider` item 2 are the same
+defect class, so wave 1 was enumerated for that class rather than the
+two reported instances patched:
+
+* **Check 6 printed a clean verdict having parsed nothing** (item 1,
+  the round's only `fix`). The awk keys on two patterns against
+  `build.sh`. If the `build "${output}"` one stops matching -- a
+  rename, a wrapper function, a different indent -- no rows are
+  recorded, nothing is `UNPAIRED` because nothing was paired, and the
+  END block printed "Every release pairs with one label version" and
+  exited 0. That is a false clean on the bullseye-as-Debian-12 defect
+  the check exists for, and its control cannot catch it: the control
+  proves the awk still parses the shape the control hardcodes.
+  `check6` now takes a floor as its first argument, counts the rows
+  it printed, prints that census, and reports `EXTRACTION FAILED`
+  below the floor. 30 for `build.sh`, which has 34 blocks; 0 for the
+  control, whose own input is five. Both functions reject a
+  non-numeric first argument, because a call with the floor left off
+  would otherwise hand the file name to `-v floor=`, leave the awk
+  with no file, and hang on stdin -- silence from a check that never
+  ran, which is the same failure class one level up.
+* **Check 7 had the same defect and takes the same shape of fix**
+  (item 2, `consider`, taken because it is the `fix` item's class
+  rather than a separate observation). Its pass output was silence,
+  which is also what it prints if its top-level scan stops reading
+  usefully -- an indented top level, or a heredoc skip that swallows
+  the remainder. It now prints a census of the top-level assignments
+  and references it read, on every file, and fails below a floor of
+  20 against their sum for `build.sh`, which yields 15 and 11 today.
+  The touched `tools/` scripts and the control get 0 and their census
+  line.
+* **The class was then enumerated across all eighteen checks**, which
+  is what keeps the next round from finding the third instance. The
+  diff-reading checks -- 5, 8's diff grep, 9's, 10's, 11's, 12, 14,
+  15, 16, 17, 18 -- are accounted for by the range totals the setup
+  requires to be recorded: no files in the range, no output. The
+  whole-file parsers are 6, 7, 8, 10, 11 and 13. Checks 8, 10, 11 and
+  14 state here what a full read prints; 13 asks
+  `--is-shallow-repository` directly; and check 9 tracebacks on an
+  unmatched glob rather than looping zero times, which was checked
+  rather than assumed. So 6 and 7 were the whole class, and the rule
+  is now stated once in the wave-1 preamble, so a check added later
+  inherits it instead of the next round finding it.
+* **The commands assume a GNU userland, not just bash** (item 3, the
+  `document` item). The preamble said they are bash rather than POSIX
+  `sh` and named the bash features they use, but not GNU `grep`,
+  `awk`, `coreutils` and `git`. One case matters more than the rest:
+  check 8's self-assignment grep uses an ERE back-reference, which
+  POSIX does not define for `grep -E` and which a BSD grep reads as a
+  literal `2` -- so it matches nothing and reads as a pass, which is
+  this file's own worst failure class. The preamble and that command
+  both say so now.
+* Taken from `consider`: check 9's fork-writable rule gains the
+  accepted-exception sentence check 6's `MISMATCH` already had, so a
+  legitimate `workflow_run` is recordable rather than a wave-1
+  hard-fail nobody can clear without editing the check (item 5);
+  `pyyaml==6.0.2` is unpinned, being the one baseline in the file
+  with nothing to bump it and nothing gained by its being exact,
+  while the shellcheck pin stays derived from the hook (item 6);
+  check 5 reads `-U3` with a three-line buffer, so a multi-line
+  rationale above a suppression is visible rather than printing as
+  one unrelated line (item 7); and check 4's shebang alternation
+  covers `dash` and `ksh` as well as `sh` and `bash`, with the
+  comment now naming the recognised set by exact basename and saying
+  that `zsh`, a versioned `ksh93` and non-shell interpreters are
+  named as unchecked rather than handed to a `bash -n` that would
+  fail them on syntax bash does not share (item 8).
+
+Declined: promoting `tools/test-push-audit.sh` to a Phase 7
+prerequisite (item 4), for the fourth round running and on the same
+grounds -- the phase touches no `tools/` code and the work is
+recorded. The review says so itself: raising it as blocking "would
+re-litigate a decision already made". Future work already carries the
+case for doing it before Phase 7 rather than after, which is what the
+item asks for. The four `none` items need no change and the review
+says so: the evidence table's "nine workflows" is accurate for the
+run it records, and this branch's merge base still carries
+`renovate.yml`, so the first command printed nine again this round;
+check 13's inline control cannot run on a host with no packaged
+`gitleaks`, which the fallback's own control covers; the file's size
+has a stated reason; and check 12's per-path diffing buys a usable
+path with process spawns.
+
+**This round's changes were verified by mutation rather than by
+reading.** Both new guards were made to fire. Renaming all 34
+`build "${output}"` calls to `build "${out}"` turns check 6's clean
+verdict into `0 dispatch block(s) parsed` and `EXTRACTION FAILED: 0
+parsed against a floor of 30`, where before this round the same
+mutation printed the clean verdict and exited 0 -- which is the
+defect. Indenting the whole of `build.sh` by one space turns check 7's
+output into `0 top-level assignment(s) and 0 reference(s) read` and
+its own `EXTRACTION FAILED`; before this round that mutation was
+caught only by the unclosed-heredoc report, which is one path to it
+rather than the general case. Both checks were then run as written
+against the real tree: 34 blocks and a clean verdict, 15 assignments
+and 11 references with no findings, and both controls printing their
+planted defects with the census line in the documented position.
+Check 5's new buffer was run over a planted diff carrying a
+three-line rationale, which `-U1` showed as one unrelated line and
+`-U3` shows whole; check 4's widened alternation over eleven
+shebangs, confirming `dash` and `ksh` are now parsed and `zsh`,
+`ksh93` and the non-shells are named; and the unpinned PyYAML
+installed 6.0.4, under which check 9 read all nine trigger sets.
+
+**The sixth round's wave-1 evidence table is now stale for four
+checks, by the mechanism the sixth round itself named.** This round
+changed the setup's pip line and the commands of checks 4, 5, 6 and 7;
+the other fourteen are byte-identical, so their rows still stand.
+Checks 8 and 9 changed in their comments only. The four changed
+commands were run as written against this branch over
+`origin/develop...HEAD`: check 4 names `AGENTS.md`,
+`PLAN-TEMPLATE.md` and `PUSH-AUDIT.md` as having no shell shebang and
+syntax-checks nothing, the plan being excluded; check 5 prints nothing,
+this range adding no suppression; check 6 prints its 34 rows, `34
+dispatch block(s) parsed.` and the clean verdict, and its control
+prints five blocks parsed with both `MISMATCH` lines; check 7 prints
+`build.sh: 15 top-level assignment(s) and 11 reference(s) read` and no
+finding, and its control prints `5 top-level assignment(s) and 1
+reference(s) read` then the planted `BAR`. The setup's pip line still
+installs silently. The table is not rewritten in place because it is
+the record of one run over one range rather than a statement about the
+tip; Phase 7 runs the whole wave over the accumulated diff, which is
+the run that re-establishes it.
+
+The fleet criterion still returns `pass` on the changed file, and was
+mutation checked both ways again because this round edited the file
+the criterion reads: renaming `PUSH-AUDIT.md` in `AGENTS.md` fails
+with "an audit nothing points at does not get run", and altering one
+line inside the embedded `comment-proportion` block fails naming that
+block's drift. Both files were restored from copies and compared byte
+for byte afterwards, not with a directory-wide `git checkout`.
+`pre-commit run --all-files` passes all eight hooks and rewrites
+nothing, and the suites are green at 190 checks across 10 suites. The
+runbook is 2,070 lines, up from 1,946; the statement of reason in
+"How to use this runbook" is unchanged and still names the same seam,
+because it deliberately restates no figure.
+
 ### Phase 7. Push audit
 
 Status: Not started

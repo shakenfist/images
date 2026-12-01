@@ -131,6 +131,15 @@ this preamble would rest on the management session remembering to
 append it by hand, which is what check 12 refuses to do with
 redaction for the same reason.
 
+For the same reason each brief **opens** with a literal
+`The range you are reviewing is \`<RANGE>\`` line. A brief handed
+over unsubstituted then says so in its own text, where the agent
+reading it cannot miss it, rather than resting on the management
+session having typed the range into the prose. That is the control
+2a's command already gets for free by failing at the shell; the
+other three briefs carry no command, so the marker is the only
+thing that can fail for them.
+
 ## Wave 1: Mechanical checks
 
 **Every command below is run, and its output reported, including
@@ -153,10 +162,10 @@ no files in the range, no output. A check that parses a file whole
 can instead stop matching that file and report nothing having read
 nothing, which is indistinguishable from a pass. Every one of
 those says what a full read produces, so that there is something
-to compare against. Checks 6 and 7 print a census of what they
-parsed and fail below a floor; 4 and 9 print a line per file read,
-which is a census without a figure to set a floor against; 3, 8,
-10, 11 and 14 state here what a full read prints; and 13 asks
+to compare against. Checks 2, 6 and 7 print a census of what they
+parsed and fail below a floor; 4, 9 and 10 print a line per record
+read, which is a census without a figure to set a floor against;
+3, 8, 11 and 14 state here what a full read prints; and 13 asks
 `--is-shallow-repository` directly rather than inferring it. A
 check added later that reads a file whole states one of those too.
 
@@ -218,14 +227,15 @@ echo "AUDIT_RANGE=${AUDIT_RANGE:-origin/develop...HEAD}"
 git diff --shortstat "${AUDIT_RANGE:-origin/develop...HEAD}"
 git diff --name-only "${AUDIT_RANGE:-origin/develop...HEAD}" | wc -l
 
-# The pinned shellcheck, and PyYAML for check 9, in a venv of
+# The pinned shellcheck, and PyYAML for checks 9 and 10, in a venv of
 # their own. A different shellcheck finds a different set of
 # things, so the audit uses the version the pre-commit hook uses,
 # read from .pre-commit-config.yaml rather than restated here:
 # renovate bumps the hook's rev in that file and cannot see this
 # one. PyYAML is a range rather than an exact pin, which is the
 # mirror image of the same reasoning: any 6.x reads a trigger set
-# identically, so an exact version here would be a baseline
+# or a permissions mapping identically, so an exact version here
+# would be a baseline
 # nothing bumps and nothing checks, which is the kind this file
 # argues against -- but a bare `pyyaml` is not what that argument
 # asks for either, since it installs a future 7.x whose loader
@@ -265,9 +275,27 @@ pre-commit run --all-files
 # it tests out of the shipped file at run time, so that it tests
 # what actually ships, and a suite whose extraction stops
 # matching tests nothing. A count that falls without a suite
-# being deleted is that. The runner prints each suite's count
-# and no total, and the last count on screen is one suite's, so
-# the awk sums them. The pipe would put tee's status in $?, so
+# being deleted is that.
+#
+# The runner prints each suite's count and no total, so the awk
+# sums them -- keyed on the runner's own "=== <name>" marker and
+# not on the count pattern. Keyed on the pattern it counted
+# matching lines as suites, so a suite that ever echoed a per-case
+# or per-group count in the same wording would be summed into the
+# total and counted as another suite: the derived total rises,
+# which hides a real fall somewhere else under it, and the suite
+# count the exit condition gates on stops being a count of suites.
+# Keyed on the marker, the last count line inside a suite's block
+# is that suite's verdict, an earlier one is named rather than
+# summed, and a suite that printed no count at all -- a crash
+# before its verdict line -- is named instead of quietly leaving
+# the total nineteen lower. 0 passed is named too, being the
+# invariant the exit condition actually rests on, and the floor of
+# ten suites is the figure it states: a marker that stops matching
+# is then loud, rather than reporting a clean total over nothing
+# attributed to anything. The verdict comes back as an exit status
+# as well, echoed on the line after, so reading it does not depend
+# on reading the text. The pipe would put tee's status in $?, so
 # the runner's own comes back out of PIPESTATUS[0] on the line
 # after: report that line beside the total. Reading "All suites
 # passed." out of a long scroll is the observational verdict this
@@ -284,8 +312,47 @@ pre-commit run --all-files
 run_tests_log="$(mktemp)"
 tools/run-tests.sh | tee "${run_tests_log:?mktemp failed}"
 echo "run-tests.sh exit: ${PIPESTATUS[0]}"
-awk '/ passed, [0-9]+ failed\.?$/ { p += $1; f += $3; n++ }
-    END { print n " suites: " p " passed, " f " failed" }' "${run_tests_log}"
+awk -v floor=10 '
+    function flush() {
+        if (name == "") return
+        markers++
+        if (seen == 0) {
+            printf "NO COUNT: %s printed no \"N passed, N failed\" line\n", name
+            bad = 1
+            return
+        }
+        if (seen > 1) {
+            printf "EXTRA COUNTS: %s printed %d count lines; the last was read as its verdict\n", \
+                name, seen
+            bad = 1
+        }
+        if (lp + 0 == 0) {
+            printf "ZERO: %s reported 0 passed; its extraction tests nothing\n", name
+            bad = 1
+        }
+        p += lp; f += lf; suites++
+    }
+    /^=== / { flush(); name = $2; seen = 0; next }
+    / passed, [0-9]+ failed\.?$/ {
+        if (name == "") {
+            printf "UNATTRIBUTED: a count line outside any suite: %s\n", $0
+            bad = 1
+            next
+        }
+        seen++; lp = $1; lf = $3
+    }
+    END {
+        flush()
+        printf "%d suite(s): %d passed, %d failed\n", suites, p, f
+        if (markers < floor) {
+            printf "EXTRACTION FAILED: %d suite marker(s) against a floor of %d; run-tests.sh no longer reports as expected\n", \
+                markers, floor
+            bad = 1
+        }
+        exit (bad ? 1 : 0)
+    }
+' "${run_tests_log}"
+echo "check 2 verdict exit: $?"
 rm -f "${run_tests_log:?}"
 ```
 
@@ -367,11 +434,20 @@ git diff --name-only -z --diff-filter=d \
 # unchanged lines above the directive, and with one line of
 # context such a suppression prints a blank or unrelated line and
 # reads as reason-free, which costs a re-derivation against the
-# file every time. The diff's own headers are not buffered -- a
-# hunk header above a directive would print as its reason.
+# file every time. The diff's own headers are not buffered, and
+# they also empty the buffer. Skipping a header without clearing
+# it leaves the previous hunk's -- or the previous file's -- last
+# three lines in p, so a directive that is the first added line of
+# a new hunk prints those as its rationale: a reason-free
+# suppression reading as a reasoned one, which is the -U1
+# misreading inverted and worse, because it points at real code.
+# Every hunk body is preceded by an @@ line, so clearing there is
+# what makes the buffer empty at every boundary rather than at the
+# ones a reader thought of. Whole-array delete is a GNU awk
+# extension, which the preamble already requires.
 git diff -U3 "${AUDIT_RANGE:-origin/develop...HEAD}" \
     -- 'build.sh' 'tools/*.sh' 'elements/*' | \
-    awk '/^(@@|\+\+\+ |--- |diff |index )/ { next }
+    awk '/^(@@|\+\+\+ |--- |diff |index )/ { delete p; next }
          /^\+.*# shellcheck disable/ {
              for (i = 1; i <= 3; i++) if (p[i] != "") print p[i]
              print
@@ -472,6 +548,17 @@ check6() {
         echo "check6: the first argument is the floor, a number" >&2
         return 2 ;;
     esac
+    # Exactly one file after the floor. Everything the awk carries is
+    # per file and nothing resets it at a file boundary: the pending
+    # label, the row count the floor is checked against, and the two
+    # invariant tables. Two files would check one floor against their
+    # sum, pair a release in one against a label version in the other,
+    # and report it with an FNR and no FILENAME to say which file. A
+    # second file is a caller error, not a wider audit.
+    if [ "$#" -ne 2 ]; then
+        echo "check6: exactly one file, or -, after the floor" >&2
+        return 2
+    fi
     floor="$1"
     shift
     awk -v floor="${floor}" '
@@ -611,9 +698,10 @@ deliberately pairs a codename with a second extras element -- a
 variant that leaves the extras out, say -- that is recorded as an
 accepted exception in a comment above the dispatch block it
 belongs to, naming this check, so the next auditor can tell it
-from a regression. Neither editing the awk mid-audit nor waving
-the line through is the answer: the second is how a real one gets
-past later.
+from a regression. The awk cannot read that comment, so the exit
+condition below says what accepting one takes. Neither editing the
+awk mid-audit nor waving the line through is the answer: the second
+is how a real one gets past later.
 
 ### 7 and 8: values that do not survive to where they are read
 
@@ -874,7 +962,9 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # above the trigger, naming this check, exactly as check 6's
 # MISMATCH is, so the next auditor can tell it from a regression.
 # Editing this Python mid-audit is not the answer; without the
-# comment, wave 1 hard-fails with nothing saying why.
+# comment, wave 1 hard-fails with nothing saying why. The Python
+# cannot read the comment either, so the exit condition states what
+# accepting the FORBIDDEN takes.
 #
 # The diff grep then says which file gained a trigger in this
 # range. In image-build.yml that is the first command's verdict
@@ -937,25 +1027,120 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
     -- '.github/workflows/*' | \
     grep -nE '^\+([[:space:]]*(-[[:space:]]+)?(push|pull_request|pull_request_target|workflow_run|schedule|issue_comment)\b|on:)'
 
-# 10. Which job in image-build.yml is granted issues:. The
-# answer today is one job, report-build-failures, which runs on a
-# hosted runner, runs no build code and needs only the automatic
-# token. The build job runs untrusted upstream code -- dib pulled
-# from master nightly, plus distro packages -- as root, and an
-# issue-writing token must not be reachable from it. The workflow
-# grants contents: read at the top level and that job overrides
-# it, so a grant that moves up to the top level reaches the build
-# job too. The awk names the top-level section a grant sits in as
-# well as the job, so a grant under the top-level permissions:
-# reads as "(top level)" rather than as whichever indented key
-# came last; write-all is reported too, being every grant at
-# once. It prints one line today: jobs, report-build-failures.
-awk '/^[a-z]/ { section = $1; sub(/:.*/, "", section); job = "(top level)" }
-     /^  [a-z][a-z0-9_-]*:/ && section == "jobs" { job = $1; sub(/:$/, "", job) }
-     /^[[:space:]]*issues:/ || /permissions:[[:space:]]*write-all/ {
-         printf "%s line %d: %s, job %s: %s\n", FILENAME, FNR, section, job, $0
-     }' \
-    .github/workflows/image-build.yml
+# 10. Which job in image-build.yml can reach an issue-writing
+# token. The answer today is one job, report-build-failures, which
+# runs on a hosted runner, runs no build code and needs only the
+# automatic token. The build job runs untrusted upstream code --
+# dib pulled from master nightly, plus distro packages -- as root
+# on a self-hosted runner whose key reaches every node in the CI
+# mesh, and an issue-writing token must not be reachable from it.
+#
+# It parses the YAML rather than grepping it, for the reason
+# check 9 does. A grant written as a flow mapping --
+# permissions: {issues: write} -- matches neither an anchored
+# issues: key nor a write-all on the permissions line, so the grep
+# this replaces printed its clean one-line baseline over a build
+# job that had just been handed the token. That is the blind spot
+# on: [push, workflow_dispatch] had in check 9, in the one wave-1
+# check standing between that token and a root shell. Parsing also
+# drops the grep's requirement that job keys be indented exactly
+# two spaces.
+#
+# And it compares rather than only reporting, which the grep could
+# not. A job's permissions: key overrides the top level outright,
+# so the effective grants are the job's own where it has them and
+# the top level's where it does not -- which is how a grant that
+# moves up to the top level reaches the build job, and this says so
+# by name rather than printing "(top level)" and leaving the
+# inference to the reader. issues or write-all is FORBIDDEN, and
+# exits non-zero, on a job that runs anywhere but a GitHub-hosted
+# runner, and GRANTED on one that does. The level is not the gate:
+# issues: read on the build job is still the question this asks.
+#
+# A label it cannot recognise counts as self-hosted -- a runner
+# group, a ${{ }} expression, a bare name. That direction is the
+# deliberate one, so the check is loud about a shape it could not
+# classify rather than clearing a job it never read, and it is the
+# blind spot stated: a self-hosted runner carrying a label that
+# looks hosted would read as hosted.
+#
+# Today it prints the job census, the top level's contents: read,
+# a line for each of the three jobs, and one GRANTED for
+# report-build-failures on ubuntu-latest. No FORBIDDEN, exit zero.
+"${PYTHON}" -I -c '
+import sys, yaml
+
+PATH = ".github/workflows/image-build.yml"
+HOSTED = ("ubuntu-", "windows-", "macos-")
+
+
+def grants(node):
+    # A permissions: value is a mapping of scope to level, or one of
+    # the read-all/write-all words, or absent. Flow and block style
+    # read the same once parsed, which is the point of parsing.
+    if not isinstance(node, dict) or "permissions" not in node:
+        return None
+    p = node["permissions"]
+    if isinstance(p, str):
+        return {"(all)": p}
+    if isinstance(p, dict):
+        return dict(p)
+    return {"(unreadable)": repr(p)}
+
+
+def render(g):
+    if g is None:
+        return "no permissions key"
+    return ", ".join("%s: %s" % (k, g[k]) for k in sorted(g)) or "(empty)"
+
+
+def labels(job):
+    r = job.get("runs-on")
+    if isinstance(r, str):
+        return [r]
+    if isinstance(r, list):
+        return [str(x) for x in r]
+    if isinstance(r, dict):
+        return [str(x) for v in r.values()
+                for x in (v if isinstance(v, list) else [v])]
+    return []
+
+
+def hosted(job):
+    labs = labels(job)
+    return bool(labs) and all(lab.startswith(HOSTED) for lab in labs)
+
+
+doc = yaml.safe_load(open(PATH)) or {}
+jobs = doc.get("jobs")
+print("%s: %d job(s) read" % (PATH, len(jobs) if isinstance(jobs, dict) else 0))
+if not isinstance(jobs, dict) or not jobs:
+    sys.exit("FORBIDDEN: %s has no readable jobs; wrong file, or YAML this cannot parse?" % PATH)
+top = grants(doc)
+print("(top level): %s" % render(top))
+bad = False
+for name in sorted(jobs):
+    job = jobs[name] if isinstance(jobs[name], dict) else {}
+    own = grants(job)
+    eff = top if own is None else own
+    print("%s: runs-on %s (%s), %s: %s" % (
+        name, " ".join(labels(job)) or "(unstated)",
+        "hosted" if hosted(job) else "SELF-HOSTED",
+        "inherited" if own is None else "its own", render(eff)))
+    if eff is None:
+        continue
+    reach = sorted(k for k in eff if k == "issues")
+    reach += sorted("%s: %s" % (k, eff[k]) for k in eff
+                    if isinstance(eff[k], str) and eff[k] == "write-all")
+    if not reach:
+        continue
+    if hosted(job):
+        print("GRANTED: %s is granted %s and runs no build code" % (name, ", ".join(reach)))
+    else:
+        print("FORBIDDEN: %s is granted %s on a self-hosted runner" % (name, ", ".join(reach)))
+        bad = True
+sys.exit(1 if bad else 0)
+'
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- '.github/workflows/*' | \
     grep -nE '^\+[[:space:]]*(issues|contents|actions|pull-requests|packages|id-token|permissions):'
 
@@ -972,15 +1157,32 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- '.github/workflows/*' | \
 # build.sh is in scope as well, because it is where
 # publish_target is expanded into the rsync invocation and the
 # prune listing, and because set -x is already an established
-# idiom there, so another one would not look out of place. Today
-# it holds exactly one legitimate pair, lines 708 and 733 around
+# idiom there, so another one would not look out of place. It
+# holds one legitimate pair, lines 708 and 733 around
 # disk-image-create, and that pair is the baseline: a third
-# set -x in build.sh is the finding. So the first command prints
-# two comments and that pair today. The comments both say this
-# must not happen, which is the answer.
+# set -x in build.sh is the finding.
 #
-# The scope is all of tools/ and all of .github/workflows/, not
-# the three files the credentials pass through.
+# elements/ is in scope for a sharper reason, and was not until
+# this was written down. The disk-image-create call at build.sh:730
+# runs under env -u of SF_IMAGES_PUBLISH_TARGET and RSYNC_RSH,
+# which is two of the four variables image-build.yml:153 preserves
+# through sudo: SF_IMAGES_LOKI_URL and SF_IMAGES_LOKI_TENANT stay
+# in the environment every element hook and chroot scriptlet
+# inherits, and check 12 treats the Loki destination as a private
+# name on exactly the grounds that make it worth not tracing. There
+# is already a pair in there -- elements/sf-agent/install.d/
+# 80-sf-agent lines 39 and 115, around the venv build and the
+# systemd unit -- so excluding the directory left a real xtrace
+# region out of the inventory while checks 4, 5, 14, 15 and 16 all
+# read it. Those two lines are part of the baseline, not a finding.
+#
+# So the first command prints six lines today: two comments, the
+# build.sh pair, and the sf-agent pair. A seventh line is the
+# finding. The comments both say this must not happen, which is
+# the answer.
+#
+# The scope is all of tools/, all of .github/workflows/ and all of
+# elements/, not the three files the credentials pass through.
 # tools/build-failure-issue.sh and tools/freshness-issue.sh each
 # document "Requires GH_TOKEN in the environment" and run in jobs
 # with issues: write, so a set -x added to either is the class
@@ -1005,9 +1207,9 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- '.github/workflows/*' | \
 # publish_image reports it; a second occurrence, or one anywhere
 # the masking does not reach, is the finding.
 git grep -nI -E 'set [-+]x' \
-    -- 'tools/*.sh' '.github/workflows/*' 'build.sh'
+    -- 'tools/*.sh' '.github/workflows/*' 'build.sh' 'elements/*'
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
-    -- 'tools/*.sh' '.github/workflows/*' 'build.sh' | \
+    -- 'tools/*.sh' '.github/workflows/*' 'build.sh' 'elements/*' | \
     grep -nE '^\+.*(set [-+]x|echo[^|]*(KEY|KNOWN_HOSTS|PUBLISH_TARGET|publish_target|SSH_KEY)|cat .*(KEY|known_hosts))'
 
 # 12. A private hostname or IP address entering the diff. This
@@ -1331,17 +1533,27 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- 'build.sh' | \
 
 Exit condition: wave 1 passes when the range totals recorded in
 the setup are non-zero and match the range being audited,
-`pre-commit` is clean, checks 6 and 7 report a census at or above
-their floors -- 34 dispatch blocks and 15 assignments with 11
-references today, which is what the floors of 30 and 20 are set
-under -- `tools/run-tests.sh` reports an exit of 0,
-ten or more suites with no suite reporting 0 passed, and a total
-of 190 or an explained fall, check 13 reports a non-shallow
-repository, checks 3, 4, 6, 7, 9 and 10 report what they report
-today, the controls in checks 6, 7 and 13 report the defect they
-plant, check 12's pattern-file line is recorded either way, and
-every grep has either no hits or hits the management session has
-looked at and accepted.
+`pre-commit` is clean, checks 2, 6 and 7 report a census at or
+above their floors -- ten suites, 34 dispatch blocks, and 15
+assignments with 11 references today, which is what the floors of
+10, 30 and 20 are set under -- `tools/run-tests.sh` reports an
+exit of 0 and check 2 a verdict exit of 0, with a total of 190 or
+an explained fall, check 13 reports a non-shallow
+repository, checks 3, 4, 6, 7, 8, 9, 10, 11 and 14 report what
+they report today, the controls in checks 6, 7 and 13 report the
+defect they plant, check 12's pattern-file line is recorded either
+way, and every grep has either no hits or hits the management
+session has looked at and accepted.
+
+That list of checks is the wave-1 preamble's enumeration of the
+ones that read a file whole, in the same order, less 13, which is
+gated above on `--is-shallow-repository` instead. The two lists are
+meant to be diffable by eye, and a check added to either belongs
+in the other: they exist because these are the checks whose
+silence cannot be told from a pass, which is as true of check 8's
+three inventories and its nine sudo lines, and of check 11's
+six-line `set -x` baseline, as of the six that were named here
+before.
 
 The suite condition is two things because 190 moves. A total that
 falls without a suite being deleted means an extraction stopped
@@ -1349,17 +1561,33 @@ matching, which is the defect worth gating on, and that is what
 "or an explained fall" covers -- but the invariant underneath it
 is that no suite is silently testing nothing, and a suite
 reporting 0 passed says so without reference to any recorded
-figure. A shallow repository fails rather than passes for the
+figure -- which check 2 now names itself, and fails on, rather
+than leaving it to be noticed in the scroll. A shallow repository fails rather than passes for the
 same reason: check 13 cannot tell a clean history from a history
 it never read. A check 12
 that says `NO PATTERN FILE` does not fail wave 1 -- its first two
 patterns, which are the ones that would have caught #15, still
 ran -- but it is a stated gap in the report rather than a silent
-pass, and writing the file is the way to close it. Checks 6, 7 and 9 signal through their exit
-status as well as their output, so a verdict taken from them does
-not depend on reading their text -- but each of their controls is
-expected to exit non-zero, because a control that found nothing
-is the failure. Without the totals, an empty grep cannot be told from a
+pass, and writing the file is the way to close it. Checks 2, 6, 7, 9 and 10 signal through their
+exit status as well as their output, so a verdict taken from them
+does not depend on reading their text -- but each of their controls
+is expected to exit non-zero, because a control that found nothing
+is the failure.
+
+Two of those non-zero exits can be accepted rather than fixed, and
+only these two. Check 6 asks for a deliberate second extras element
+to be recorded as an accepted exception in a comment above the
+dispatch block, and check 9 for a legitimate `workflow_run` to be
+recorded the same way above the trigger. But both parse their input
+and a parser discards comments, so the comment cannot reach the
+exit status and the check would hard-fail every audit after it
+regardless -- an escape hatch that does not open. So: where the
+exception comment the check asks for exists, names the check, and
+is quoted in the report, the management session accepts that
+`MISMATCH` or `FORBIDDEN` and records the exit as expected, on the
+same footing as hits it has looked at and accepted. Nothing else
+clears either, and editing the awk or the Python mid-audit is still
+not the answer. Without the totals, an empty grep cannot be told from a
 grep that read nothing. The greps report; they do not block.
 
 Once wave 1's findings are settled -- a fix re-runs the checks it
@@ -1371,9 +1599,11 @@ rm -rf "${AUDIT_VENV:?}"
 
 ## Wave 2: Deeper review
 
-Only run wave 2 after wave 1 passes. Substitute the concrete
-range into each brief before handing it over, rather than passing
-the expansion, and tell each agent which range it is reading.
+Only run wave 2 after wave 1 passes. Substitute the concrete range
+into each brief before handing it over, rather than passing the
+expansion: each of the four opens with a `<RANGE>` line for exactly
+that, so a brief that reaches an agent unsubstituted says so in the
+first thing the agent reads.
 
 ### 2a. Code quality
 
@@ -1383,6 +1613,11 @@ the expansion, and tell each agent which range it is reading.
 | Effort | medium |
 
 **Brief for sub-agent:**
+
+The range you are reviewing is `<RANGE>`, and every figure you
+state is measured over it. `<RANGE>` is a placeholder: if it is
+still here, this brief was handed over unsubstituted, and the
+answer is to say so and stop rather than to pick a range.
 
 The mechanical sweep has already extracted the TODO comments,
 the new suppressions, the touched files over 800 lines and the
@@ -1572,11 +1807,12 @@ canonical copy lives in shakenfist/development at
 
 The grep for this one, adapted to shell and YAML, with markdown
 and the plans directory excluded because a plan citing itself is
-its job. `<RANGE>` is a placeholder, not an expansion: the
-management session writes the concrete range in before handing
-this brief over, so a brief passed on unsubstituted fails at the
-shell rather than diffing against a default and reading clean.
-Any command added to a wave 2 brief follows the same convention.
+its job. The `<RANGE>` here is the same placeholder the brief opens
+with, so an unsubstituted brief fails at the shell as well as
+saying so in its own text -- and this is the only brief of the four
+carrying a command, which is why the marker rather than the command
+is the control. Any command added to a wave 2 brief follows the
+same convention.
 
 ```
 git diff <RANGE> \
@@ -1609,6 +1845,11 @@ were given.
 | Effort | medium |
 
 **Brief for sub-agent:**
+
+The range you are reviewing is `<RANGE>`, and every figure you
+state is measured over it. `<RANGE>` is a placeholder: if it is
+still here, this brief was handed over unsubstituted, and the
+answer is to say so and stop rather than to pick a range.
 
 Review the diff for test coverage. The suites are
 `tools/test-*.sh`, ten of them, driven by `tools/run-tests.sh`;
@@ -1728,6 +1969,11 @@ were given.
 | Effort | medium |
 
 **Brief for sub-agent:**
+
+The range you are reviewing is `<RANGE>`, and every figure you
+state is measured over it. `<RANGE>` is a placeholder: if it is
+still here, this brief was handed over unsubstituted, and the
+answer is to say so and stop rather than to pick a range.
 
 Check that the documentation matches the code as the diff leaves
 it. `docs/` is the default home for anything a human would also
@@ -1894,6 +2140,11 @@ measured over the range you were given.
 | Effort | high |
 
 **Brief for sub-agent:**
+
+The range you are reviewing is `<RANGE>`, and every figure you
+state is measured over it. `<RANGE>` is a placeholder: if it is
+still here, this brief was handed over unsubstituted, and the
+answer is to say so and stop rather than to pick a range.
 
 Security review of the diff. Read the code, not just the diff
 summary.

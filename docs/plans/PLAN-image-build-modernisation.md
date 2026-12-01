@@ -1511,6 +1511,12 @@ carries the control with the extra mount it needs, and run as written
 it reports 161 commits and no leaks from the scan and one leak from
 the control.
 
+This table records that one run, at that one commit, and is not a
+baseline to match: checks 2, 10 and 11 have been rewritten since, so
+their rows below are output their commands no longer produce at all.
+The ninth round's notes carry what wave 1 prints today, and every
+figure the runbook gates on is derived at run time either way.
+
 | Check | Output |
 |---|---|
 | setup | `AUDIT_RANGE=4151831^1..4151831`, 3 files changed, 282 insertions, 104 deletions, 3 files |
@@ -2277,6 +2283,147 @@ embedded shared blocks are byte-identical to `HEAD`'s copies,
 nothing, and the suites are green at 190 checks across 10 suites. The
 runbook is 2,178 lines, up from 2,070; the statement of reason in
 "How to use this runbook" is unchanged and still names the same seam.
+
+**Ninth review round: 3 fix, 4 consider, 5 none** (from 2 fix, 6
+consider, 4 none). All three `fix` items and all four `consider` items
+were taken; every one of the seven was a defect or an inconsistency in
+code this phase added, rather than an observation about the tree.
+
+* **Three briefs carried no range marker** (item 1). Only 2a had a
+  `<RANGE>` slot, inside its grep, so an unsubstituted 2b, 2c or 2d
+  reached a sub-agent with nothing in its own text to say the range had
+  never been written in -- and the stated backstop, re-running a report
+  whose totals do not match, needs the management session to already
+  know the right totals. All four briefs now **open** with a literal
+  `The range you are reviewing is <RANGE>` line that says what to do if
+  it is still there, which is the control 2a got for free by failing at
+  the shell.
+* **Check 10 could not see a flow-style permissions mapping** (item 2),
+  which is the blind spot the fifth round fixed in check 9 by parsing
+  YAML, in the one wave-1 check standing between an issue-writing token
+  and a root shell on a self-hosted runner. The awk is replaced by
+  PyYAML, and the check now *compares* rather than reporting: effective
+  grants are resolved per job, a job holding `issues` or `write-all`
+  anywhere but a GitHub-hosted runner is `FORBIDDEN` and exits
+  non-zero, and a label it cannot classify counts as self-hosted so it
+  fails loud. That also means a grant moving to the top level is named
+  against the jobs that inherit it, which the awk could only print as
+  "(top level)". Three of the new planted cases are controls showing
+  the awk silent on mutants the parser catches.
+* **Check 5's three-line buffer was not cleared at a boundary** (item
+  3). Skipping a diff header did not empty it, so a reason-free
+  suppression that is the first added line of a new hunk or a new file
+  printed the previous hunk's lines as its rationale -- the `-U1`
+  misreading inverted, and worse, because the lines it points at are
+  real code. `delete p` on the header rule; every hunk body is preceded
+  by an `@@`, which is what makes the buffer empty at every boundary
+  rather than at the ones a reader thought of.
+* **Check 11 excluded `elements/`** (item 4, `consider`), where the
+  tree's other `set -x` pair already lives, at
+  `elements/sf-agent/install.d/80-sf-agent:39` and `:115`. That is
+  worth more than the bookkeeping: `build.sh:730` runs
+  `disk-image-create` under `env -u` of two of the four variables
+  `image-build.yml:153` preserves, so `SF_IMAGES_LOKI_URL` and
+  `SF_IMAGES_LOKI_TENANT` stay in the environment every element hook
+  inherits, and check 12 treats the Loki destination as a private name
+  on exactly the grounds that make it worth not tracing. Both commands
+  now read `elements/*`, which checks 4, 5, 14, 15 and 16 already did,
+  and the sf-agent pair is recorded in the baseline: six lines today,
+  not four.
+* **Check 2 counted lines matching its pattern, not suites** (item 6,
+  `consider`). Correct for the ten suites in the tree, but the exit
+  condition gates on both the derived total and the suite count, so a
+  suite that ever echoed a per-group count in the same wording would
+  inflate the total -- hiding a real fall elsewhere under it -- while
+  `n` stopped being a count of suites. The awk is keyed on
+  `run-tests.sh`'s own `=== <name>` marker: the last count line in a
+  suite's block is its verdict, an earlier one is named rather than
+  summed, a suite that printed no count is named, `0 passed` is named
+  and fails, and there is a floor of ten with a verdict exit status
+  echoed on the line after.
+* **Check 9's accepted exception could not clear the hard fail it
+  creates** (item 5, `consider`), and check 6's `MISMATCH` was in the
+  same position: both parse their input, a parser discards comments, so
+  the comment each asks for cannot reach the exit status. The exit
+  condition now says what accepting one takes -- the comment exists,
+  names the check, and is quoted in the report -- and that nothing else
+  clears either.
+* **The exit condition's stated-baseline list omitted 8, 11 and 14**
+  (item 7, `consider`), which the wave-1 preamble enumerates as
+  whole-file readers whose silence cannot be told from a pass. The two
+  lists now match, in the same order, and the exit condition says they
+  are meant to be diffable by eye.
+
+Declined: item 8's suggestion (`none`) to drop the "still carries
+`renovate.yml`" clause from the round-7 and round-8 notes. The review
+is right that `origin/develop` now has eight workflows, having advanced
+to `44fe26d`; but the clause is about this branch's merge base,
+`4444246`, which does carry it, and the first command printed nine
+again this round. It is an accurate record of a run at a commit, and
+the figure the runbook uses is derived at run time either way. The
+other four `none` items need no change, and two of them are the same
+scheduled extraction the eighth round recorded.
+
+A side effect worth recording: one of the new comments contained an
+apostrophe, and the carried harness truncated the whole `check6`
+statement on it. The harness dropped a comment line only while no
+statement was open, so a comment *inside* a shell function was scanned
+for quotes and `a caller's error` opened one that never closed --
+`sel 'check6() {'` then returned 28 lines of an 85-line function, which
+`bash -c` could not run, and ten carried cases failed for a reason that
+was not the runbook's. The runbook does not care about apostrophes in
+comments and wave 1 ran fine; the harness was fixed to drop comments
+whenever no quote is open, since an extractor that silently returns
+half a statement is a guard that stopped checking. The comment was
+reworded as well, but the harness fix is the one that matters.
+
+**This round's changes were verified by mutation, and the carried
+planted-input set is 152 cases**, up from the eighth round's 94. Three
+carried cases were repaired first: `c11/2`'s mutation literal and
+`c11/3`'s count both moved with check 11's pathspec, and `c16/8`
+pinned an exact count of comment lines holding `TODO`, which the eighth
+round's own check 16 widening moved from three to five -- replaced with
+a floor, which is how `c16/9` already read. Fifty-eight new cases cover
+this round: check 5's two leak shapes with the `delete p` removed as
+the control, check 10 over nine mutated workflows with the awk run
+beside it on three of them, check 11 over an element hook with the
+pathspec narrowed as the control, check 2 over eight planted suite logs
+with the old awk's answer recorded on three, check 6 refusing two files
+and none, each brief's opening range marker, and the exit condition's
+two lists and its exception clause.
+
+All 152 pass against this round's file. Against the eighth round's, 101
+pass and 54 fail, and every one of this round's new assertions is among
+the failures except nine that could not be otherwise: six are controls
+that run the *replaced* command and so do not read the file, and three
+assert check 5 behaviour this round did not change.
+
+**Wave 1 was then run end to end as written over
+`origin/develop...HEAD`, not read.** All ten fenced blocks parse under
+`bash -n`, no flag sits after a `--`, and nothing reports a finding:
+check 2 prints `10 suite(s): 190 passed, 0 failed` with a verdict exit
+of 0; check 6 prints its 34 rows, its census and the clean verdict,
+with both controls planting their defects; check 7 reports 15
+assignments and 11 references; check 8's inventory is the same nine
+sudo lines; check 9 prints `workflows read: 9` with no `FORBIDDEN`;
+check 10 prints three jobs read, the top level's `contents: read`, a
+line per job and one `GRANTED` for `report-build-failures` on
+`ubuntu-latest`, exiting zero; check 11's inventory is the six lines of
+its new baseline; check 12 reports `NO PATTERN FILE` on this host;
+check 13 reports a non-shallow repository and 165 against 164 scanned;
+and checks 14 to 18 print only check 14's `PUSH-AUDIT.md` row and check
+17's three touched documents. Check 13's inline control failed for the
+reason the file documents, and the container fallback was run instead.
+
+`pre-commit run --all-files` passes all eight hooks and rewrites
+nothing, and the suites are green at 190 checks across 10 suites. The
+runbook is 2,429 lines, up from 2,178. That is this round's real cost:
+251 lines, about 150 of them the two commands that replaced a 6-line
+awk and a 2-line one, and the rest the reasoning for why. The statement
+of reason in "How to use this runbook" is unchanged and still names the
+same seam, and the extraction into `tools/test-push-audit.sh` -- which
+would turn this harness from a scratch file carried between sessions
+into something CI runs -- is still the work scheduled ahead of Phase 7.
 
 ### Phase 7. Push audit
 

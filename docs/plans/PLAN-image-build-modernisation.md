@@ -2119,6 +2119,165 @@ runbook is 2,070 lines, up from 1,946; the statement of reason in
 "How to use this runbook" is unchanged and still names the same seam,
 because it deliberately restates no figure.
 
+**2026-12-01 (AEDT), the eighth review round on PR E** raised two
+`fix`, no `document`, six `consider` and four `none` items, up from
+one `fix`. Both `fix` items were taken and five of the six `consider`
+items. Neither `fix` was about code an earlier round added: item 1 is
+a pathspec written in the first commit of the branch, and item 2 is a
+control the wave 2 preamble has stated since the back brief.
+
+* **Check 16 excluded all Markdown, which hid the one suppression it
+  names** (item 1). Its pathspec was `:(exclude)*.md` for the stated
+  reason that the plans discuss suppressions as a subject -- an
+  exclusion far wider than its reason. The `audit-ok` marker the check
+  explicitly names is appended to lines in `README.md` and `docs/` by
+  the `plan-phase-references` block 2c carries, so the one suppression
+  marker check 16 was written to find was the one it could never see;
+  a `TODO` added to `docs/nightly-build.md`, the operator's incident
+  runbook, went with it. Both greps now use checks 4's and 14's
+  pathspec -- the tree less `docs/plans` and
+  `diskimage-builder-patches` -- plus `:(exclude)PUSH-AUDIT.md`. The
+  review proposed that self-exclusion for the suppression grep alone;
+  it is needed on both, because this check's own heading holds all
+  four of `TODO`, `FIXME`, `HACK` and `XXX` as well as `audit-ok:` and
+  `# shellcheck disable`, so over the range that adds this file either
+  grep would otherwise report its own source.
+* **Wave 2's range-totals control was stated only where no sub-agent
+  reads it** (item 2). The preamble calls the insertion and deletion
+  totals "the one check on this that does not depend on the agent
+  noticing its own mistake" and requires every report to state them,
+  but none of the four briefs carried that sentence, and a sub-agent
+  receives its brief and nothing else. The control therefore rested
+  entirely on the management session remembering to append it by hand,
+  which is what check 12 refuses to do with redaction for the same
+  reason. Each brief's reporting paragraph now carries the
+  requirement, the preamble says where it lives and why, and the
+  management checklist has an item for the totals matching the range.
+* **The class behind item 4 was enumerated rather than the instance
+  patched.** The seventh round stated the rule that a check reading a
+  file whole must say what a full read produces, and enumerated the
+  whole-file parsers as 6, 7, 8, 10, 11 and 13. Three were missed:
+  check 4 reads files whole under `bash -n` and printed a line only
+  for a file it skipped, check 9 parses every workflow, and check 3
+  runs shellcheck over `build.sh` whole. Check 4 now echoes
+  `<path>: parsed` in the `if` branch, so its output is a census of
+  both directions rather than a list of exceptions; check 9 prints
+  `workflows read: N`; and the preamble's enumeration names 3, 4 and 9
+  with the other six.
+* Taken from `consider`: `pyyaml>=6,<7` rather than the bare `pyyaml`
+  the seventh round left, because the argument for not pinning exactly
+  was never an argument for no floor and no ceiling, and a future 7.x
+  loader is one check 9 has never run against (item 5); check 11's
+  scope widened from three named files to `tools/*.sh`,
+  `.github/workflows/*` and `build.sh`, because
+  `tools/build-failure-issue.sh` and `tools/freshness-issue.sh` both
+  require `GH_TOKEN` and run in jobs with `issues: write`, and a check
+  scoped away from them cannot say they are clean (item 6); check 8's
+  claim to find "every sudo invocation" softened to what its pattern
+  supports -- a `sudo` followed by an argument, which a line-final
+  `sudo \` continuation and a `$SUDO` indirection are not -- and
+  `PLAN-TEMPLATE.md` excluded from both of its commands, since it
+  describes these same three failure modes and escapes the pattern
+  today only because its "a `sudo` call" has a backtick where the
+  pattern wants a space (item 7); and check 12's per-path cost
+  recorded in its comment with the prefilter that would cut it, as the
+  review asked, rather than done (item 8).
+
+**Two defects came out of sweeping those classes, not out of the
+review.** Checks 9 and 10 globbed `.github/workflows/*.yml` only.
+GitHub runs a workflow named `.yaml` as readily as one named `.yml`,
+so a workflow added under that suffix was invisible to the one wave-1
+check that gates `pull_request_target` and `workflow_run` -- the same
+shape as item 6, a scope narrower than the risk in a check whose
+comment claims "every workflow". Check 9 now globs both suffixes in
+Python rather than in the shell, which also lets an empty glob fail
+loudly instead of tracebacking on an unmatched pattern, and check
+10's diff grep takes the whole directory. And check 13's
+`162 against 161` was the file's one baseline that is a property of
+`HEAD` rather than of the merge base, so it could not have been
+measured at the stated baseline even in principle: it had already
+rotted to 164 against 163. The figures are gone and the comment
+states the invariant instead -- the count comes out one above what
+gitleaks scanned, allowing for this repository's empty root commit --
+which is the same "derive, do not restate" rule the sixth round
+applied to the workflow inventory.
+
+Declined: adding a wave-1 check that element hooks are committed
+executable (item 3). The failure mode is real and this repository's
+worst class -- a hook committed `100644` is skipped silently, the
+build exits zero and the image publishes without the configuration --
+and all eleven hooks are `100755` today, which was verified rather
+than assumed. But it is a new check rather than a defect in what this
+PR ships, and the file is already over its own 1,500-line threshold
+with the extraction into `tools/test-push-audit.sh` scheduled ahead of
+Phase 7. Filed as shakenfist/images#64 so it lands with that work
+instead of growing the file now. The four `none` items need no change
+and the review says so: the file's size has a stated reason, a named
+seam and a scheduled extraction; wave 1's commands being untested
+Markdown is the same scheduled work; the evidence table's "nine
+workflows" is accurate for the run it records, and the first command
+printed nine again this round; and the baselines the review verified
+independently all match.
+
+**This round's changes were verified by mutation, and the carried
+planted-input set is 94 cases**, up from the sixth round's 61. Two of
+the carried cases had to be repaired before anything else: the
+seventh round changed `check6`'s call signature to take a floor, so
+`check6 -` and `check6 build.sh` no longer resolved, and the harness
+counted them as failures rather than letting them pass vacuously --
+which is the behaviour it was built for, one level down. Every bash
+parameter-substitution mutation was then replaced with a literal
+replacement that exits non-zero when it does not apply: the
+substitution pattern is read as a glob, and `c8/2`'s still applied
+after check 8's pathspec grew a third exclusion while leaving the
+mutant with an exclusion sitting before the `--`, so it passed for a
+reason that was not the runbook's.
+
+All 94 pass against this round's file. Against the seventh round's, 66
+pass and 28 fail, and every one of this round's new assertions is
+among the failures -- the control on the set, since the 66 that pass
+against both assert behaviour this round did not touch. The new cases
+plant a `TODO` in `docs/nightly-build.md` and an `audit-ok` marker in
+`README.md` and confirm the old `*.md` exclusion hid both; a workflow
+named `.yaml` carrying `pull_request_target`, and that a `*.yml`-only
+glob reports a clean inventory of one over it; an empty workflow
+directory, which is now loud; a `set -x` added to
+`tools/freshness-issue.sh`, and that the old three-file pathspec
+misses it; a file that parses, and that without the echo it produces
+no line at all; a `sudo` line in `PLAN-TEMPLATE.md`; that all four
+wave 2 briefs carry the totals requirement and the checklist enforces
+it; and that no commit-count figure is written into the file while
+the derived gap is still one.
+
+**Wave 1 was then run end to end as written over
+`origin/develop...HEAD`, not read.** It parses under `bash -n` in all
+ten fenced blocks, no flag sits after a `--`, and nothing reports a
+finding: check 4 names the three touched Markdown files as having no
+shell shebang and syntax-checks nothing; check 6 prints its 34 rows
+and the clean verdict with both controls planting their defects;
+check 7 reports 15 assignments and 11 references; check 8's inventory
+is the same nine lines as before the `PLAN-TEMPLATE.md` exclusion,
+which no literal match reaches today; check 9 prints `workflows read:
+9` and nine trigger sets with no `FORBIDDEN`; check 10 prints the one
+`issues: write` grant on `report-build-failures`; check 11's widened
+inventory prints two comments and the legitimate `build.sh:708`/`733`
+pair, unchanged by the widening; check 12 reports `NO PATTERN FILE`
+on this host; check 13 reports a non-shallow repository and 164
+against 163 scanned; and checks 15 to 18 print only check 14's
+`PUSH-AUDIT.md` row and check 17's three touched documents. Check
+13's inline control failed with `no such file or directory` for the
+reason the file already documents -- this host has no packaged
+gitleaks, so the shim cannot see a `mktemp -d` outside the repository
+-- and the documented fallback block was run instead, where the
+control reported its planted leak.
+
+The fleet criterion returns `pass` on the changed file, all ten
+embedded shared blocks are byte-identical to `HEAD`'s copies,
+`pre-commit run --all-files` passes all eight hooks and rewrites
+nothing, and the suites are green at 190 checks across 10 suites. The
+runbook is 2,178 lines, up from 2,070; the statement of reason in
+"How to use this runbook" is unchanged and still names the same seam.
+
 ### Phase 7. Push audit
 
 Status: Not started
@@ -2300,8 +2459,10 @@ into it.
 * **A regression test for `PUSH-AUDIT.md`'s wave-1 commands.** They
   are fenced Markdown, so pre-commit, shellcheck and
   `tools/run-tests.sh` never run them. Phase 6's R3 mitigation is a
-  manual run, and across six review rounds that manual control found
-  **twenty-two** `fix`-level defects in them -- 6, 4, 3, 1, 5 and 3 --
+  manual run, and across eight review rounds that control has found
+  **twenty-six** `fix`-level defects in the wave-1 commands -- 6, 4,
+  3, 1, 5, 3, 1 and 3, counting both the ones a review reported and
+  the ones a round found by sweeping the class behind a report --
   almost every one a check reporting clean on input it should have
   flagged, which is the single failure class the runbook is organised
   around. The shape is the
@@ -2320,7 +2481,7 @@ into it.
   commands. Two things make it cheap now rather than later. The
   extractor exists and has been carried through three rounds (sixth
   round note: fenced-block split, statement grouping with real quote
-  scanning, selection by unique signature), and so does a 56-case
+  scanning, selection by unique signature), and so does a 94-case
   planted-input set with a control showing which cases are
   round-specific. What is left is making it survive CI:
   `tools/run-tests.sh` globs `tools/test-*.sh`, so a harness landed
@@ -2329,7 +2490,22 @@ into it.
   `origin/develop`. Two further constraints the harness learned the
   hard way: every fixture commit needs a guard that refuses a tree
   outside the fixture directory, and an unresolved signature has to
-  fail the case rather than pass it vacuously.
+  fail the case rather than pass it vacuously. A third, learned in the
+  eighth round: a mutation applied with bash parameter substitution
+  reads its pattern as a glob and fails silently when the command text
+  moves, so each one must be a literal replacement that exits non-zero
+  when it does not apply -- a mutation that misses makes its case pass
+  for nothing, which is the same defect the harness exists to catch
+  one level down.
+
+  **shakenfist/images#64 belongs with this work.** Nothing asserts
+  that the element hooks under `elements/*/*.d/*` are committed
+  executable, and a hook committed `100644` is skipped silently: the
+  build exits zero and the image publishes without the configuration.
+  All eleven are `100755` today. The eighth round declined it as a
+  nineteenth fenced block and filed it instead, because a mode
+  assertion in a `tools/` suite runs in CI on every pull request
+  rather than once before a push.
 
 ### Bugs fixed during this work
 

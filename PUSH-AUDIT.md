@@ -120,12 +120,16 @@ handed over with the expansion still in it expands to the
 default -- which against already-landed work is the empty diff
 these rules exist to prevent, and an empty diff reads as a clean
 review. So the management session substitutes the concrete range
-into each wave 2 brief rather than passing the expansion, tells
-each agent which range it is reading, and requires every report
-to state the insertion and deletion totals it measured. A report
-whose totals do not match the range is run again rather than
-triaged: it is the one check on this that does not depend on the
-agent noticing its own mistake.
+into each wave 2 brief rather than passing the expansion and
+tells each agent which range it is reading. A report whose totals
+do not match the range is run again rather than triaged: it is
+the one check on this that does not depend on the agent noticing
+its own mistake. The requirement to state the totals is carried
+in each of the four briefs below, not only here -- a sub-agent
+receives its brief and nothing else, so a control stated only in
+this preamble would rest on the management session remembering to
+append it by hand, which is what check 12 refuses to do with
+redaction for the same reason.
 
 ## Wave 1: Mechanical checks
 
@@ -149,11 +153,12 @@ no files in the range, no output. A check that parses a file whole
 can instead stop matching that file and report nothing having read
 nothing, which is indistinguishable from a pass. Every one of
 those says what a full read produces, so that there is something
-to compare against: checks 6 and 7 print a census of what they
-parsed and fail below a floor, 8, 10, 11 and 14 state here what a
-full read prints, and 13 asks `--is-shallow-repository` directly
-rather than inferring it. A check added later that reads a file
-whole states one of those too.
+to compare against. Checks 6 and 7 print a census of what they
+parsed and fail below a floor; 4 and 9 print a line per file read,
+which is a census without a figure to set a floor against; 3, 8,
+10, 11 and 14 state here what a full read prints; and 13 asks
+`--is-shallow-repository` directly rather than inferring it. A
+check added later that reads a file whole states one of those too.
 
 A `grep -n` over `git diff` output numbers the patch stream, not
 the file. Checks 8, 9, 10, 11, 12, 15, 16 and 18 grep a diff, so
@@ -218,10 +223,14 @@ git diff --name-only "${AUDIT_RANGE:-origin/develop...HEAD}" | wc -l
 # things, so the audit uses the version the pre-commit hook uses,
 # read from .pre-commit-config.yaml rather than restated here:
 # renovate bumps the hook's rev in that file and cannot see this
-# one. PyYAML is deliberately unpinned, which is the mirror image
-# of the same reasoning: any 6.x reads a trigger set identically,
-# so a version written here would be a baseline nothing bumps and
-# nothing checks, which is the kind this file argues against. The
+# one. PyYAML is a range rather than an exact pin, which is the
+# mirror image of the same reasoning: any 6.x reads a trigger set
+# identically, so an exact version here would be a baseline
+# nothing bumps and nothing checks, which is the kind this file
+# argues against -- but a bare `pyyaml` is not what that argument
+# asks for either, since it installs a future 7.x whose loader
+# check 9 has never been run against, and gives no floor. The
+# range says what is actually known. The
 # ":?" guards make an empty read or a failed mktemp stop the
 # command that uses it, rather than install whatever pip picks or
 # build the venv at /venv.
@@ -230,7 +239,8 @@ SHELLCHECK_REV="$(awk '/shellcheck-py\/shellcheck-py/ { f = 1 }
 AUDIT_VENV="$(mktemp -d)"
 python3 -m venv "${AUDIT_VENV:?mktemp failed}/venv"
 "${AUDIT_VENV}/venv/bin/pip" install --quiet \
-    "shellcheck-py==${SHELLCHECK_REV:?no shellcheck-py rev in .pre-commit-config.yaml}" pyyaml
+    "shellcheck-py==${SHELLCHECK_REV:?no shellcheck-py rev in .pre-commit-config.yaml}" \
+    'pyyaml>=6,<7'
 SHELLCHECK="${AUDIT_VENV}/venv/bin/shellcheck"
 PYTHON="${AUDIT_VENV}/venv/bin/python3"
 ```
@@ -315,6 +325,16 @@ git diff --name-only -z --diff-filter=d \
 # tree carries a non-bash shebang today, so a named shell file
 # here is the change's.
 #
+# A file that parses is named too, not only a file that is
+# skipped. Every path the loop sees comes out of it on one line or
+# the other, so the output is a census rather than a list of
+# exceptions: a shebang grep that stopped matching routes
+# everything to the else branch, which is loud, but the quiet
+# direction -- a pathspec or a `--diff-filter` that stopped
+# selecting -- shows only as parsed lines that are no longer
+# there. This is the rule the wave-1 preamble states for every
+# check that reads a file whole.
+#
 # There is deliberately almost no pathspec: a script added
 # anywhere else -- a new top-level file, a .github/ helper, a
 # tools/ file without the .sh suffix -- is otherwise never
@@ -331,7 +351,7 @@ git diff --name-only -z --diff-filter=d \
     -- . ':(exclude)docs/plans' ':(exclude)diskimage-builder-patches' | \
     while IFS= read -r -d '' f; do
         if head -n1 "${f}" | grep -qE '^#!.*[/ ](ba|da|k)?sh([[:space:]]|$)'; then
-            bash -n "${f}"
+            bash -n "${f}" && echo "${f}: parsed"
         else
             echo "${f}: no shell shebang, not syntax-checked"
         fi
@@ -738,18 +758,32 @@ rm -rf "${control:?}"
 # publish target a publishing run refuses, and with no Loki URL
 # the run ships nothing and says so once. The first three
 # commands list what build.sh needs from the environment and the
-# fourth every sudo invocation in any tracked text file outside
-# the plans, the extensionless element hooks included; compare by
-# hand. A --no-push build legitimately needs none of them.
+# fourth every `sudo` followed by an argument in any tracked text
+# file outside the plans, the extensionless element hooks
+# included; compare by hand. A --no-push build legitimately needs
+# none of them.
 #
-# The plans and this file are excluded from the fourth command
-# and from the fifth, because a runbook or a plan describing the
-# check is not an invocation of it. Both need the exclusion, not
-# just the inventory: run over a range that adds this file --
-# which is the range the first real audit of it uses -- the diff
-# grep otherwise reports six of its own comment lines and its
-# own git grep command, and a check that fires on its own source
-# is the kind an auditor learns to wave through.
+# "Followed by an argument" is the claim the pattern supports, and
+# not the wider one that it finds every invocation: the trailing
+# space is required, so a line-final `sudo \` continuation and an
+# indirection such as `SUDO=sudo; $SUDO ...` are shapes it does
+# not find. Neither occurs in the tree today. Widening the pattern
+# to cover them costs more false positives than the two shapes are
+# worth here, and an auditor who knows what the inventory does not
+# cover can look; an auditor told it is complete cannot.
+#
+# The plans, this file and PLAN-TEMPLATE.md are excluded from the
+# fourth command and from the fifth, because a runbook, a plan or
+# a plan template describing the check is not an invocation of it.
+# PLAN-TEMPLATE.md describes these same three failure modes and
+# escapes the pattern today only because its "a `sudo` call" has a
+# backtick where the pattern wants a space, which is not a
+# property to rely on. All three need the exclusion, not just the
+# inventory: run over a range that adds this file -- which is the
+# range the first real audit of it uses -- the diff grep otherwise
+# reports six of its own comment lines and its own git grep
+# command, and a check that fires on its own source is the kind an
+# auditor learns to wave through.
 #
 # The fourth is git grep, not grep -r, because grep -r walks the
 # working directory rather than the tracked tree. On a host where
@@ -782,7 +816,8 @@ comm -23 \
         grep -oE '[A-Z_][A-Z0-9_]*' | sort -u)
 grep -nE '(^|[^A-Za-z0-9_])([A-Z_][A-Z0-9_]*)="?\$\{?\2([^A-Za-z0-9_]|$)' build.sh
 git grep -nI -E '(^|[^a-z])sudo ' \
-    -- . ':(exclude)docs/plans' ':(exclude)PUSH-AUDIT.md'
+    -- . ':(exclude)docs/plans' ':(exclude)PUSH-AUDIT.md' \
+    ':(exclude)PLAN-TEMPLATE.md'
 
 # Added sudo lines that preserve nothing, which is the shape to
 # look at first. The optional group lets sudo be the first thing
@@ -790,7 +825,8 @@ git grep -nI -E '(^|[^a-z])sudo ' \
 # README command looks like. Same pathspec as the inventory
 # above, for the reason given there.
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
-    -- . ':(exclude)docs/plans' ':(exclude)PUSH-AUDIT.md' | \
+    -- . ':(exclude)docs/plans' ':(exclude)PUSH-AUDIT.md' \
+    ':(exclude)PLAN-TEMPLATE.md' | \
     grep -nE '^\+(.*[^a-z])?sudo ' | grep -v -- '--preserve-env'
 ```
 
@@ -847,12 +883,25 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # to a file that did not carry it, in which case the inventory
 # above says what the file carried before. Check 10's diff grep
 # already reads this directory whole for permissions keys.
+#
+# Both suffixes are globbed. GitHub runs a workflow named .yaml as
+# readily as one named .yml, so a *.yml glob left the one trigger
+# gate in wave 1 blind to a legal file name -- and an empty glob
+# is a finding in its own right, because no files at all is what a
+# wrong working directory looks like and is also what a clean
+# inventory looks like. The printed count is the census the
+# preamble's rule asks of a check that reads files whole.
 "${PYTHON}" -I -c '
-import sys, yaml
+import glob, sys, yaml
 
 FORK_WRITABLE = ("pull_request_target", "workflow_run")
+paths = sorted(glob.glob(".github/workflows/*.yml")
+               + glob.glob(".github/workflows/*.yaml"))
+print("workflows read: %d" % len(paths))
+if not paths:
+    sys.exit("FORBIDDEN: no workflow files found; wrong working directory?")
 bad = False
-for path in sorted(sys.argv[1:]):
+for path in paths:
     doc = yaml.safe_load(open(path)) or {}
     # PyYAML reads the bare key "on" as the boolean True.
     on = doc.get("on", doc.get(True))
@@ -883,9 +932,9 @@ for path in sorted(sys.argv[1:]):
         print("FORBIDDEN: %s is triggered by %s" % (path, " ".join(reachable)))
         bad = True
 sys.exit(1 if bad else 0)
-' .github/workflows/*.yml
+'
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
-    -- '.github/workflows/*.yml' | \
+    -- '.github/workflows/*' | \
     grep -nE '^\+([[:space:]]*(-[[:space:]]+)?(push|pull_request|pull_request_target|workflow_run|schedule|issue_comment)\b|on:)'
 
 # 10. Which job in image-build.yml is granted issues:. The
@@ -907,7 +956,7 @@ awk '/^[a-z]/ { section = $1; sub(/:.*/, "", section); job = "(top level)" }
          printf "%s line %d: %s, job %s: %s\n", FILENAME, FNR, section, job, $0
      }' \
     .github/workflows/image-build.yml
-git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- '.github/workflows/*.yml' | \
+git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- '.github/workflows/*' | \
     grep -nE '^\+[[:space:]]*(issues|contents|actions|pull-requests|packages|id-token|permissions):'
 
 # 11. set -x, or an echo of a secret, anywhere near the
@@ -930,6 +979,22 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- '.github/workflows/*.yml' | 
 # two comments and that pair today. The comments both say this
 # must not happen, which is the answer.
 #
+# The scope is all of tools/ and all of .github/workflows/, not
+# the three files the credentials pass through.
+# tools/build-failure-issue.sh and tools/freshness-issue.sh each
+# document "Requires GH_TOKEN in the environment" and run in jobs
+# with issues: write, so a set -x added to either is the class
+# this check exists for; neither interpolates the token into a
+# command today, but a check scoped away from them cannot say so,
+# because it never reads them. Widening is free -- the baseline
+# above is unchanged -- and the diff grep gains two test-suite
+# occurrences: tools/test-build-arguments.sh echoes publish_target
+# out of a fixture and tools/test-publish-credentials.sh cats a
+# fixture known_hosts, both against planted values rather than a
+# secret. git grep rather than grep for the reason check 8 gives,
+# and the whole of .github/workflows/ rather than a suffix glob,
+# because GitHub reads .yaml as well as .yml.
+#
 # The diff grep's echo pattern carries publish_target in
 # build.sh's own lower case as well as the environment's upper
 # case. That has one accepted occurrence today, build.sh:836, the
@@ -939,11 +1004,10 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- '.github/workflows/*.yml' | 
 # under an env -u of the variable. A diff that touches
 # publish_image reports it; a second occurrence, or one anywhere
 # the masking does not reach, is the finding.
-grep -nE 'set [-+]x' tools/publish-credentials.sh \
-    .github/workflows/image-build.yml build.sh
+git grep -nI -E 'set [-+]x' \
+    -- 'tools/*.sh' '.github/workflows/*' 'build.sh'
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
-    -- 'tools/publish-credentials.sh' '.github/workflows/image-build.yml' \
-    'build.sh' | \
+    -- 'tools/*.sh' '.github/workflows/*' 'build.sh' | \
     grep -nE '^\+.*(set [-+]x|echo[^|]*(KEY|KNOWN_HOSTS|PUBLISH_TARGET|publish_target|SSH_KEY)|cat .*(KEY|known_hosts))'
 
 # 12. A private hostname or IP address entering the diff. This
@@ -995,7 +1059,14 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # loop runs grep once per path and the first grep would read a
 # process substitution to end of file, leaving the rest of the
 # paths checked against no patterns -- which is a clean report
-# from a check that stopped reading.
+# from a check that stopped reading. The cost is three git diffs
+# per changed path, and the range rules run the diff greps once
+# per merge on a many-merge plan audit, so over a dozen merges and
+# a few hundred touched paths this is the slowest thing in wave 1.
+# Prefiltering with one whole-range grep for candidate paths and
+# re-diffing only those would cut it, and is recorded here rather
+# than done, so that the next reader does not re-derive the trade
+# the per-path form buys.
 #
 # grep exits 1 and prints 0 when it finds nothing, which is a
 # result, and exits 2 printing nothing when the pattern will not
@@ -1104,11 +1175,17 @@ rm -f "${private_file:?}"
 #
 # The count is --no-merges because that is the figure gitleaks'
 # own "N commits scanned" line is comparable to: gitleaks reads
-# commit diffs, and a merge has none to read. The two agree
-# exactly once this repository's empty root commit is allowed
-# for -- 162 against 161 today -- so a gap wider than that one,
-# in either direction, is the signal, and so is either figure
-# falling between audits. Record both beside the version.
+# commit diffs, and a merge has none to read. What is invariant is
+# the gap, not either number -- they agree exactly once this
+# repository's one empty root commit is allowed for, so the count
+# should come out one above what gitleaks scanned, and a wider gap
+# in either direction is the signal. Neither figure is written
+# down here. Both are properties of HEAD, so they move with every
+# commit a branch adds, and unlike the rest of this file's
+# baselines they could not have been measured at the merge base
+# even in principle: a figure here would have rotted on the next
+# commit of the branch that wrote it. Record both beside the
+# version.
 git rev-parse --is-shallow-repository
 git rev-list --count --no-merges HEAD
 gitleaks version
@@ -1202,11 +1279,32 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 
 # 16. TODO / FIXME / HACK / XXX, and any new suppression of any
 # kind -- a shellcheck disable, an actionlint ignore, an
-# "audit-ok" marker that stands a fleet check down. Markdown is
-# excluded because the plans discuss suppressions as a subject.
-git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- ':(exclude)*.md' | \
+# "audit-ok" marker that stands a fleet check down. The pathspec
+# is checks 4's and 14's, and deliberately not an exclusion of
+# Markdown: the `audit-ok` marker this check names is appended to
+# lines in README.md and docs/ by the plan-phase-references block
+# 2c carries, so excluding `*.md` made the one suppression named
+# here the one the check could never see -- and took a TODO added
+# to docs/nightly-build.md, the operator's incident runbook, with
+# it. The plans are excluded because they discuss suppressions as
+# a subject, and diskimage-builder-patches for the reason check 14
+# gives.
+#
+# This file is excluded from both greps, not from the suppression
+# one alone: the heading above holds all four of TODO, FIXME, HACK
+# and XXX as well as `audit-ok:` and `# shellcheck disable`, so
+# over a range that adds this file -- which is the range its own
+# first audit uses -- either grep would otherwise report its own
+# source. That is check 8's reason for the same exclusion. The
+# pathspec is written out in both commands rather than held in a
+# variable, because each check here is run and read on its own.
+git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
+    -- . ':(exclude)docs/plans' ':(exclude)diskimage-builder-patches' \
+    ':(exclude)PUSH-AUDIT.md' | \
     grep -nE '^\+.*\b(TODO|FIXME|HACK|XXX)\b'
-git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- ':(exclude)*.md' | \
+git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
+    -- . ':(exclude)docs/plans' ':(exclude)diskimage-builder-patches' \
+    ':(exclude)PUSH-AUDIT.md' | \
     grep -nE '^\+.*(# shellcheck disable|# noqa|audit-ok:|actionlint-ignore)'
 
 # 17. Documentation touched at all, plans aside. If this prints
@@ -1499,7 +1597,9 @@ to a finding, and do not raise it as a finding against this
 change.
 
 Report findings as a bullet list. For each, state the file, the
-line, and whether it is blocking or advisory.
+line, and whether it is blocking or advisory. State the
+insertion and deletion totals you measured over the range you
+were given.
 
 ### 2b. Test review
 
@@ -1616,7 +1716,9 @@ itself is right -- that is 2a's. The long-standing gaps above are
 context for your judgement of this change, not findings to file
 against it; say which of them the change widens, if any.
 
-Report findings as a bullet list grouped by file.
+Report findings as a bullet list grouped by file. State the
+insertion and deletion totals you measured over the range you
+were given.
 
 ### 2c. Documentation review
 
@@ -1781,7 +1883,8 @@ rewriting a plan's reasoning. You are checking that the
 documentation says what is true now, not improving how it reads.
 
 Report findings as a bullet list. "No documentation gaps found"
-is a valid answer.
+is a valid answer. State the insertion and deletion totals you
+measured over the range you were given.
 
 ### 2d. Security and publishing
 
@@ -1988,7 +2091,8 @@ Report findings with severity (critical / high / medium / low /
 informational). For each, state the file, the line, the class of
 defect, and a recommended fix. For every publishing-path finding,
 state explicitly whether it publishes nothing or publishes
-something wrong.
+something wrong. State the insertion and deletion totals you
+measured over the range you were given.
 
 ## Management session checklist
 
@@ -1996,6 +2100,10 @@ After the agents complete:
 
 - [ ] Wave 1 ran in full and every command's output was
       recorded, including the ones that found nothing.
+- [ ] Each wave 2 brief was handed over with the concrete range
+      substituted in, and each report's insertion and deletion
+      totals match it. A report whose totals do not match was run
+      again, not triaged.
 - [ ] Wave 2 findings reviewed, and each one either fixed or
       declined **in writing**, where the next reader will find
       it.

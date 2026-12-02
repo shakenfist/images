@@ -208,9 +208,38 @@ GNU/Linux-shaped the same way. The Debian build host and the
 hosted runners both are a GNU userland; run the audit on one of
 them.
 
+**Every command below is run from the repository root.** Git
+resolves a pathspec against the current directory, so from a
+subdirectory the bare `-- .` of checks 4, 14 and 16, the
+`'build.sh'`, `'tools/*.sh'` and `'elements/*'` globs of checks 3,
+5, 7, 8, 11, 15 and 18, and check 8's `git grep` inventory all
+match nothing and print nothing -- which is also what they print
+when they pass, the failure class this whole wave is arranged
+around. The bare file names are the same assumption and mostly
+fail loudly on it: the setup's read of `.pre-commit-config.yaml`,
+check 2's `tools/run-tests.sh`, `build.sh` in checks 3, 6, 7 and
+8, and check 10's `open` of a workflow path each error or
+traceback, and check 9's glob reports its own empty case as
+FORBIDDEN. The setup below therefore moves to the root and records
+where that was, so the precondition is established and reported
+rather than assumed -- and a check copied out of this file and run
+on its own is run from the root for the same reason.
+
 First, the setup the checks below depend on:
 
 ```
+# The repository root, where every command below assumes it is.
+# Established here rather than asked of the auditor, because a
+# subdirectory makes most of wave 1 print nothing and printing
+# nothing is what a pass looks like. Both values are echoed: if
+# the cd fails they differ, which is the only way the failure is
+# visible without set -e. Record this line beside the three
+# below.
+AUDIT_ROOT="$(git rev-parse --show-toplevel)"
+cd "${AUDIT_ROOT:?not inside a git work tree}" || \
+    echo "AUDIT: cd to the repository root failed; stop here"
+echo "AUDIT_ROOT=${AUDIT_ROOT} PWD=${PWD}"
+
 # origin/develop is a cached ref: without this a stale clone
 # widens the audit silently, even under the range rules above.
 git fetch origin
@@ -243,7 +272,12 @@ git diff --name-only "${AUDIT_RANGE:-origin/develop...HEAD}" | wc -l
 # range says what is actually known. The
 # ":?" guards make an empty read or a failed mktemp stop the
 # command that uses it, rather than install whatever pip picks or
-# build the venv at /venv.
+# build the venv at /venv. One consequence of deriving rather than
+# restating: the version installed is the one the branch under
+# audit chose, out of a file that branch may have edited. That is
+# right for the pre-push use this file is written for, where the
+# branch is your own work. Pointed at someone else's branch, read
+# the rev before running the install.
 SHELLCHECK_REV="$(awk '/shellcheck-py\/shellcheck-py/ { f = 1 }
     f && /rev:/ { sub(/^v/, "", $2); print $2; exit }' .pre-commit-config.yaml)"
 AUDIT_VENV="$(mktemp -d)"
@@ -751,6 +785,21 @@ check7() {
         echo "check7: the first argument is the floor, a number" >&2
         return 2 ;;
     esac
+    # Exactly one file after the floor. With the file left off, the
+    # awk is handed -v F= and an empty file name, and gawk ignores an
+    # empty argument and reads stdin instead: `check7 20` hangs at a
+    # terminal, and inside an audit whose stdin is a file or a pipe it
+    # reports a census of whatever that was, under an empty file name.
+    # Measured on GNU Awk 5.2.1 -- it does not fail on the empty name,
+    # so this is check 6's reason for the same guard rather than a
+    # tidier error message. A second file is the other half: this awk
+    # names "$2" in every line it prints and resets nothing at a file
+    # boundary, so the second would go unread while the census line
+    # spoke as though it had covered the pair.
+    if [ "$#" -ne 2 ]; then
+        echo "check7: exactly one file after the floor" >&2
+        return 2
+    fi
     awk -v F="$2" -v floor="$1" '
         in_doc { if ($0 ~ (dash ? "^\t*" term "$" : "^" term "$")) in_doc = 0; next }
         /^[ \t]*#/ { next }
@@ -1064,9 +1113,28 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # blind spot stated: a self-hosted runner carrying a label that
 # looks hosted would read as hosted.
 #
+# The parse is scoped to image-build.yml, deliberately and not as
+# an oversight: that is the workflow which runs untrusted upstream
+# code as root. The other eight workflows are covered by the diff
+# grep below, which reports a permissions line added or moved
+# anywhere in .github/workflows/, and the gap that leaves is a
+# grant that landed in one of them before the audit range. Widening
+# the parse is a change of its own rather than a glob: today it
+# would report four jobs FORBIDDEN -- pr-retest.yml's two and
+# pr-re-review.yml's two, each inheriting a top-level issues:
+# write and running on a self-hosted label, all four of them
+# legitimately, because commenting on a pull request is what those
+# workflows are for -- and ci.yml's automated_reviewer, which has
+# no runs-on at all because it is a `uses:` call of a reusable
+# workflow and so reads as SELF-HOSTED. Doing it honestly needs a
+# runner category for a reusable-workflow call and a third
+# accepted-exception route on top of the two the exit condition
+# below deliberately limits itself to.
+#
 # Today it prints the job census, the top level's contents: read,
 # a line for each of the three jobs, and one GRANTED for
-# report-build-failures on ubuntu-latest. No FORBIDDEN, exit zero.
+# report-build-failures on ubuntu-latest. No FORBIDDEN, no
+# UNSCOPED, exit zero.
 "${PYTHON}" -I -c '
 import sys, yaml
 
@@ -1128,6 +1196,18 @@ for name in sorted(jobs):
         "hosted" if hosted(job) else "SELF-HOSTED",
         "inherited" if own is None else "its own", render(eff)))
     if eff is None:
+        # No permissions key on the job and none at the top level, so
+        # the job carries the repository default token scope, which
+        # this parse cannot read and which can include issues: write.
+        # Continuing would exit zero on the one state where the
+        # verdict depends on reading the census above rather than on
+        # the exit status, which is what this check is built not to
+        # do. It cannot fire while the top level grants contents:
+        # read, so it says UNSCOPED rather than FORBIDDEN: what is
+        # known is that the scope is unread, not that it is wrong.
+        print("UNSCOPED: %s has no explicit permissions, so it carries the"
+              " repository default token scope" % name)
+        bad = True
         continue
     reach = sorted(k for k in eff if k == "issues")
     reach += sorted("%s: %s" % (k, eff[k]) for k in eff
@@ -1492,21 +1572,36 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # a subject, and diskimage-builder-patches for the reason check 14
 # gives.
 #
-# This file is excluded from both greps, not from the suppression
-# one alone: the heading above holds all four of TODO, FIXME, HACK
-# and XXX as well as `audit-ok:` and `# shellcheck disable`, so
-# over a range that adds this file -- which is the range its own
-# first audit uses -- either grep would otherwise report its own
-# source. That is check 8's reason for the same exclusion. The
-# pathspec is written out in both commands rather than held in a
-# variable, because each check here is run and read on its own.
+# This file is in scope, like any other, and so it reports itself.
+# Until the tenth review round it was excluded from both greps,
+# because the heading above spells all four markers out, and two of
+# the suppression forms with them. That made the runbook the one
+# file where a marker, or a new suppression, could be added with no
+# check reporting it -- which is the ground check 12 reads this file
+# on, constraining how its own patterns are written rather than
+# looking away. Check 8's exclusion stays, on a reason that does
+# not carry here: a `sudo ` in prose is not an invocation of one,
+# while a marker in prose is still a marker. The prose above and
+# below is written to spell the patterns no more often than it has
+# to, which is the same constraint check 12 accepted.
+#
+# So, a baseline, the way check 8 records its nine sudo lines and
+# check 11 its six `set -x` lines. Over a range that adds this file
+# -- which is the range its own first audit uses -- each grep
+# reports four lines of it, and no other file. The marker grep:
+# this check's heading, the sentence above about the operator's
+# incident runbook, this check's own first grep, and 2a's
+# mechanical-sweep sentence. The suppression grep: check 5's
+# heading and the awk pattern under it, this check's second grep,
+# and 2c's `audit-ok` block. A fifth line from this file in either,
+# or any line from another file, is the finding. The pathspec is
+# written out in both commands rather than held in a variable,
+# because each check here is run and read on its own.
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
-    -- . ':(exclude)docs/plans' ':(exclude)diskimage-builder-patches' \
-    ':(exclude)PUSH-AUDIT.md' | \
+    -- . ':(exclude)docs/plans' ':(exclude)diskimage-builder-patches' | \
     grep -nE '^\+.*\b(TODO|FIXME|HACK|XXX)\b'
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
-    -- . ':(exclude)docs/plans' ':(exclude)diskimage-builder-patches' \
-    ':(exclude)PUSH-AUDIT.md' | \
+    -- . ':(exclude)docs/plans' ':(exclude)diskimage-builder-patches' | \
     grep -nE '^\+.*(# shellcheck disable|# noqa|audit-ok:|actionlint-ignore)'
 
 # 17. Documentation touched at all, plans aside. If this prints
@@ -1531,8 +1626,9 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- 'build.sh' | \
     grep -nE '^[-+]([^-+].*)?(prune_published|publish_image|keepers|sorted|saw_latest|start=|--delete|latest\.qcow2|publish_target|/srv/sf-images/output)'
 ```
 
-Exit condition: wave 1 passes when the range totals recorded in
-the setup are non-zero and match the range being audited,
+Exit condition: wave 1 passes when the root recorded in the setup
+is the repository being audited and equals `PWD`, the range totals
+recorded there are non-zero and match the range being audited,
 `pre-commit` is clean, checks 2, 6 and 7 report a census at or
 above their floors -- ten suites, 34 dispatch blocks, and 15
 assignments with 11 references today, which is what the floors of
@@ -1546,8 +1642,9 @@ way, and every grep has either no hits or hits the management
 session has looked at and accepted.
 
 That list of checks is the wave-1 preamble's enumeration of the
-ones that read a file whole, in the same order, less 13, which is
-gated above on `--is-shallow-repository` instead. The two lists are
+ones that read a file whole, in the same order, less 2 and 13,
+which are gated above on their own clauses instead -- 2 on the
+suite condition, 13 on `--is-shallow-repository`. The two lists are
 meant to be diffable by eye, and a check added to either belongs
 in the other: they exist because these are the checks whose
 silence cannot be told from a pass, which is as true of check 8's

@@ -1514,7 +1514,7 @@ the control.
 This table records that one run, at that one commit, and is not a
 baseline to match: checks 2, 10 and 11 have been rewritten since, so
 their rows below are output their commands no longer produce at all.
-The ninth round's notes carry what wave 1 prints today, and every
+The tenth round's notes carry what wave 1 prints today, and every
 figure the runbook gates on is derived at run time either way.
 
 | Check | Output |
@@ -2425,6 +2425,164 @@ same seam, and the extraction into `tools/test-push-audit.sh` -- which
 would turn this harness from a scratch file carried between sessions
 into something CI runs -- is still the work scheduled ahead of Phase 7.
 
+**Tenth review round: 1 fix, 1 document, 6 consider, 3 none** (from 3
+fix, 4 consider, 5 none). The `fix`, the `document` and five of the six
+`consider` items were taken, one of those only in part: check 10's
+scope is now stated rather than widened, after the widening was costed
+against the tree. The sixth was declined.
+
+* **Wave 1 narrowed silently when it was not run from the repository
+  root** (item 1, `fix`). Git resolves a pathspec against the current
+  directory, so from a subdirectory the bare `-- .` of checks 4, 14 and
+  16, the `'build.sh'`, `'tools/*.sh'` and `'elements/*'` globs of
+  checks 3, 5, 7, 8, 11, 15 and 18 and check 8's `git grep` inventory
+  all matched nothing and printed nothing -- which is also what each of
+  them prints when it passes. Sweeping the class found the other half:
+  the setup's own read of `.pre-commit-config.yaml`, check 2's
+  `tools/run-tests.sh`, `build.sh` in checks 3, 6, 7 and 8 and check
+  10's `open` are the same assumption, and those at least fail loudly,
+  as does check 9 through its empty-glob `FORBIDDEN`. One change covers
+  every member: the setup derives the root, `cd`s to it under a `:?`
+  guard and records `AUDIT_ROOT` beside `PWD`, so the precondition is
+  established and reported rather than assumed, and the wave-1 preamble
+  states it for a check copied out and run on its own. Anchoring each
+  pathspec with the root-relative `:/` instead was the review's
+  alternative and was not taken: it does not reach the bare file names,
+  so the remaining relative paths would have read as oversights rather
+  than as one stated precondition, and some of the commands it would
+  have had to rewrite sit inside the ten embedded shared blocks, which
+  the fleet criterion reads byte for byte.
+
+* **check7 had no arity guard, and the reason given for not needing one
+  was wrong** (item 6, `consider`). The review put it at style level
+  because GNU awk "errors out rather than hanging" on an empty file
+  name. It does not: gawk ignores an empty argument, so `check7 20`
+  with the file omitted reads stdin and waits -- measured on GNU Awk
+  5.2.1 -- and inside an audit whose stdin is a file or a pipe it would
+  report a census of whatever that was under an empty file name. That
+  is the same hang check 6's guard exists for and the same silent class
+  the rest of this file is arranged around, so the item was taken as a
+  defect rather than a consistency nit, and the comment records what
+  was measured rather than what was supposed. The harness case for it
+  runs the unguarded mutant under `timeout` against a stdin that stays
+  open, and counts the timeout as the kill.
+
+* **Check 10 exited zero when no `permissions` key existed anywhere**
+  (item 3, `consider`). `grants()` returns `None` for a node with no
+  key and the loop continued on it, so deleting the top-level
+  `contents: read` along with the one job-level block would leave every
+  job on the repository default token scope -- which can include
+  `issues: write` -- with no `FORBIDDEN` and an exit of zero. The
+  census line made the state readable, which is exactly the dependency
+  this check is built to remove. Such a job is now `UNSCOPED` and
+  fails: what is known is that the scope is unread, not that it is
+  wrong. Taken although it is `consider` because it is a silent skip in
+  code this phase added; it cannot fire on today's workflow, so no
+  recorded output moved.
+
+* **Check 16 excluded the runbook permanently** (item 4, `consider`),
+  which made `PUSH-AUDIT.md` the one file where a marker or a new
+  suppression could be added with nothing reporting it -- the ground
+  check 12 reads this file on, and the same tension resolved the other
+  way in the fifth round. The exclusion is gone and the self-hits are a
+  stated baseline, four lines from each grep, the way check 8 records
+  its nine `sudo` lines and check 11 its six `set -x` lines. The
+  check's own prose was reworded to spell the patterns less often,
+  which is what keeps that baseline at four and four rather than six
+  and five. Check 8's exclusion stays, on a reason that does not carry
+  here: a `sudo ` in prose is not an invocation of one, while a marker
+  in prose is still a marker.
+
+* **Check 10's comment implied a parse the check does not do** (item 2,
+  `consider`). The scope is now stated -- one workflow, the one that
+  runs untrusted upstream code as root, with the diff grep below
+  covering the other eight and the gap being a grant that landed before
+  the audit range. Widening the parse was costed against the tree
+  rather than deferred on principle: it reports four jobs `FORBIDDEN`
+  today, `pr-retest.yml`'s two and `pr-re-review.yml`'s two, each
+  inheriting a top-level `issues: write` and running on a self-hosted
+  label, all four of them legitimately, because commenting on a pull
+  request is what those workflows are for -- and `ci.yml`'s
+  `automated_reviewer` has no `runs-on` at all, being a `uses:` call of
+  a reusable workflow, so it would read as `SELF-HOSTED`. An honest
+  widening therefore needs a runner category for a reusable-workflow
+  call and a third accepted-exception route on top of the two the exit
+  condition deliberately limits itself to. That is a change of its own,
+  not a glob.
+
+* **The two check lists were described as differing by one check**
+  (item 5, `document`). The exit condition's list is the wave-1
+  preamble's less 2 *and* 13, 2 being gated on the suite condition
+  above it; the sentence now says both and what each is gated on
+  instead. The lists exist to be diffable by eye, which is the only
+  reason the sentence is there.
+
+* **The derived shellcheck pin** (item 8, `consider`) gains the
+  sentence the review asked for: the version installed is the one the
+  branch under audit chose, which is right for the pre-push use this
+  file is written for and worth reading first if the runbook is ever
+  pointed at someone else's branch.
+
+Declined: item 7 (`consider`), that the planted-input harness should be
+landed before Phase 7 rather than after. Not because it is wrong -- it
+is already this plan's position, recorded under *Future work* with the
+method and four hard-won constraints, and its figures are updated there
+this round -- but because it is a `tools/` change this phase does not
+make, and folding it in now would mean this pull request landing the
+runbook and its test harness in one review. The three `none` items need
+no change: item 9 is the statement of reason the file already carries,
+and items 10 and 11 are disclosures this plan made deliberately.
+
+**The carried planted-input harness is now 192 cases**, up from the
+ninth round's 152. Five carried cases were repaired first, all of them
+check 16's: `c16/7` asserted that neither grep reported the runbook,
+which is the behaviour this round reversed, and `c16/2`, `c16/4`,
+`c16/8` and `c16/9` mutated a pathspec this round rewrote -- the
+self-exclusion mutation now runs the other way, putting the exclusion
+back and watching the runbook go unread again. Forty new cases cover
+this round: check 14's pathspec run from a subdirectory and then after
+the shipped setup's `cd`, with the setup minus its `cd` as the control
+and the guard outside a work tree as its own case; check 10 over four
+mutated workflows, including an empty `permissions:` block that must
+stay silent, with the old silent skip run beside it; check 7's arity
+guard with the guard removed as the control, under `timeout`; check
+16's baseline with a marker planted into the runbook as the fifth line;
+and the exit condition's two lists compared mechanically rather than by
+eye.
+
+**Wave 1 was then run end to end as written, not read**, over the merge
+base to the working tree so that the round's own changes were in the
+range. Every one of wave 1's nine fenced blocks parses under `bash -n`,
+no flag sits after a `--`, and nothing reports a finding: the setup
+records `AUDIT_ROOT` equal to `PWD`; check 2 prints `10 suite(s): 190
+passed, 0 failed` with a verdict exit of 0; check 6 prints its 34 rows,
+its census and the clean verdict, with both controls planting their
+defects; check 7 reports 15 assignments and 11 references, and its
+control's `BAR`; check 8's inventory is the same nine `sudo` lines;
+check 9 prints `workflows read: 9` with no `FORBIDDEN`; check 10 prints
+three jobs read, the top level's `contents: read`, a line per job and
+one `GRANTED` for `report-build-failures`, with no `UNSCOPED`, exiting
+zero; check 11's inventory is the six lines of its baseline; check 12
+reports `NO PATTERN FILE` on this host; check 13 reports a non-shallow
+repository and 166 commits against 165 scanned, its inline control
+failing for the reason the file documents and the container fallback
+then reporting the one leak it plants; check 14 reports
+`PUSH-AUDIT.md`; check 16 reports its four and four baseline lines from
+this file and nothing from any other; and check 17 lists the three
+touched documents. Checks 15 and 18 print nothing, which is the result
+they are reporting.
+
+`pre-commit run --all-files` passes all eight hooks and rewrites
+nothing, and the suites are green at 190 checks across 10 suites. The
+fleet's `push-audit` criterion reports `pass` against the branch,
+mutation checked both ways: downgrading the embedded `source-file-size`
+block to v1 and removing `AGENTS.md`'s reference each make it fail, for
+the right reason. The runbook is 2,526 lines, up from 2,429 -- 97
+lines, about seventy of them the reasoning for the four changes to the
+checks and the rest the precondition paragraph and the setup's three
+new commands. The statement of reason in "How to use this runbook" is
+unchanged and still names the same seam.
+
 ### Phase 7. Push audit
 
 Status: Not started
@@ -2606,10 +2764,10 @@ into it.
 * **A regression test for `PUSH-AUDIT.md`'s wave-1 commands.** They
   are fenced Markdown, so pre-commit, shellcheck and
   `tools/run-tests.sh` never run them. Phase 6's R3 mitigation is a
-  manual run, and across eight review rounds that control has found
-  **twenty-six** `fix`-level defects in the wave-1 commands -- 6, 4,
-  3, 1, 5, 3, 1 and 3, counting both the ones a review reported and
-  the ones a round found by sweeping the class behind a report --
+  manual run, and across ten review rounds that control has found
+  **thirty-two** `fix`-level defects in the wave-1 commands -- 6, 4,
+  3, 1, 5, 3, 1, 3, 3 and 3, counting both the ones a review reported
+  and the ones a round found by sweeping the class behind a report --
   almost every one a check reporting clean on input it should have
   flagged, which is the single failure class the runbook is organised
   around. The shape is the
@@ -2628,7 +2786,7 @@ into it.
   commands. Two things make it cheap now rather than later. The
   extractor exists and has been carried through three rounds (sixth
   round note: fenced-block split, statement grouping with real quote
-  scanning, selection by unique signature), and so does a 94-case
+  scanning, selection by unique signature), and so does a 192-case
   planted-input set with a control showing which cases are
   round-specific. What is left is making it survive CI:
   `tools/run-tests.sh` globs `tools/test-*.sh`, so a harness landed
@@ -2643,7 +2801,11 @@ into it.
   moves, so each one must be a literal replacement that exits non-zero
   when it does not apply -- a mutation that misses makes its case pass
   for nothing, which is the same defect the harness exists to catch
-  one level down.
+  one level down. A fourth, learned in the tenth round: a mutant that
+  removes a guard against reading stdin hangs by design, so every
+  mutant runs under `timeout` with a stdin that will not block
+  forever, and a timeout counts as the case passing rather than as a
+  stuck run.
 
   **shakenfist/images#64 belongs with this work.** Nothing asserts
   that the element hooks under `elements/*/*.d/*` are committed

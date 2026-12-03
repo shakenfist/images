@@ -2729,6 +2729,182 @@ make it fail, for the right reason. The runbook is 2,605 lines, up from
 the checks. The statement of reason is the one place a figure was
 removed rather than added.
 
+**Twelfth review round: 2 fix, 7 consider, 1 none** (from 1 fix, 1
+document, 5 consider, 5 none). Both `fix` items were taken, and six of
+the seven `consider` items. The seventh was declined.
+
+* **Check 7 read no `export` in `build.sh`, which is the one region
+  the defect it exists for would recur in** (item 1, `fix`). The check
+  hunts the #8/#22 shape -- a value interpolating a variable assigned
+  further down -- and skipped every indented line, on the stated
+  grounds that inside a function the order of the lines is not the
+  order of execution. But indentation is not function scope. Every
+  `export` in `build.sh` is indented, inside `build_one()`, which is
+  where this file's convention puts them and where its own comment
+  says `${cwd}` can only be known. The check's clean census of 15
+  top-level assignments read as coverage of a region it never opened.
+  Proven rather than argued: an `export` planted at :600
+  interpolating a variable assigned at :701, both inside
+  `build_one()`, exits 0 on the shipped command and is reported by
+  the replacement.
+
+  **The review's suggested fix was wrong on the real tree, and that
+  is the finding worth recording.** Scoping each function body as its
+  own ordered scope -- the reviewer's first option -- reports four
+  things in `build.sh`, all correct code: `LOKI_URL` read at :232
+  against the top level's :197, `stop_reason` read at :427 against
+  :411, `LOKI_JOB` read in `push_log_to_loki()` against the env
+  prefix `finish_run()` sets, and `staging` read in
+  `prune_published()`. A function body is ordered, but a function
+  also reads what its caller set, so ordering alone is not the test.
+  The rule that holds is both halves: the reference precedes the
+  assignment *and* the name is assigned nowhere else in the file.
+  That reports the planted shape and none of the four. The blind
+  spot it chooses -- a name another scope also assigns -- is named in
+  the check's comment, which is this file's standard.
+
+* **Two hardcoded workflow counts were already stale against the
+  merge target** (item 2, `fix`). Check 9's comment said a rename
+  would leave the glob "still reading nine workflows" and check 10's
+  said "the other eight workflows"; `develop` has since dropped
+  `renovate.yml` (#62), so on merge those read nine and eight against
+  a tree of eight and seven. The sixth round removed the same figure
+  from check 9's prose and the eleventh removed the file's length
+  apportionment, both on the grounds that a number written in prose
+  is wrong the moment it lands; these two copies survived both
+  sweeps. Both are now derived words rather than figures. A sweep for
+  the class found no third copy: the remaining numbers in the file
+  are observed baselines the checks print beside them every run, not
+  claims about what a glob would still read.
+
+* **Check 7's assignment scan recorded `--flag=value` and text inside
+  quotes** (item 8, `consider`, taken). Matching `NAME=` anywhere on
+  a line recorded `env` from `--preserve-env=A,B` and `biosdevname`
+  from a quoted kernel command line. Taken rather than deferred
+  because it is the same code item 1 rewrote, and because reading
+  function bodies multiplies the chance such a name collides with a
+  real reference -- and a false assignment is not loud, it masks a
+  later real finding for that name. The scan now removes quoted spans
+  and anchors each name to a word boundary, while still reading a
+  leading `export`/`declare`/`local`, the `A=1 B=2 cmd` chain, and an
+  assignment inside a compound command such as
+  `if ! staging=$(mktemp -d)` -- which the first anchored version
+  lost, and which the controls caught.
+
+* **Check 8's `--preserve-env` filter suppressed whole lines** (item
+  5, `consider`, taken). `grep -v -- '--preserve-env'` dropped any
+  line on which the string appeared, so
+  `sudo apt-get update && sudo --preserve-env=X ./build.sh` was
+  suppressed although its first `sudo` is unguarded; the two-sudo
+  shape is already in the tree at `gitleaks.yml:35`. Now counted per
+  invocation in awk rather than per line, with `-E` treated as a
+  guard too, and the comment names what the filter can still hide.
+
+* **Check 10's diff grep matched a fixed list of seven scope names**
+  (item 3, `consider`, taken). `security-events: write` is live in
+  `codeql-analysis.yml` and was not in the list, nor were `checks`,
+  `deployments`, `statuses`, `discussions`, `pages`, `attestations`
+  or `repository-projects` -- so a scope added to an existing
+  `permissions:` block in a workflow the YAML parse does not read was
+  reported by nothing. Replaced with a shape match on
+  `key: read|write|none`, which the comment states over-matches and
+  is therefore a report to read against the inventory rather than a
+  verdict, the way check 9's diff grep already reads.
+
+* **Check 1 enumerated the pre-commit hooks and the list was short**
+  (item 9, `consider`, taken), missing `check-merge-conflict` and
+  `check-added-large-files`, the second being the only thing between
+  this repository and a committed image. It now says to read
+  `.pre-commit-config.yaml` -- the same derive-don't-restate rule the
+  shellcheck pin follows -- and lists today's eight anyway.
+
+* **Check 12's `NO PATTERN FILE` branch did not explain itself under
+  sudo** (item 10, `consider`, taken). The pattern file resolves
+  through `$HOME`, which `sudo` without `-E` sets to `/root`, so a
+  run under sudo reports the gap for a reason unrelated to whether
+  the file exists. The branch now says so and names the variable that
+  points at the right file.
+
+* **The exit condition's check list was not "in the same order" as
+  the preamble's** (item 6, `consider`, taken): the preamble groups
+  by reporting style and the exit condition sorts numerically. The
+  membership matched, which is the property that matters, but the
+  sentence existed to support an eye-diff. It now says "as a sorted
+  set".
+
+Declined: item 4 (`consider`), that wave 1's commands remain untested
+fenced Markdown. The review says in terms that it asks for no change
+here and that the recorded ordering is sound; this is the sixth
+decline on the same grounds, and the item is this plan's own position
+under *Future work*, whose figures and cases are updated this round.
+The one `none` item records that the file is past 1,500 lines with its
+statement of reason in place, which needs no change.
+
+**A defect this round's own change introduced, and the floor that
+caught it.** The first version applied the existing floor to the sum
+of the top level and the function bodies. That sum is met by the
+function bodies alone, so a top-level scan that stopped reading would
+have passed behind a census that looked healthy -- this wave's failure
+class wearing the census as cover. There are now two floors, 20 and
+120, and `build.sh` reports 15 and 11 at the top level and 133 across
+eight function scopes. Two further reports exist for the same reason:
+a line that looks like a function opener but was not scoped fails the
+check, the loose and strict counts being derived separately so that a
+drift in the strict pattern is reported rather than inferred, and a
+function body never closed at column zero fails because its lines
+were read and never checked.
+
+**Check 7 carries a second control**, the round's own shape: an
+`export` inside a function body interpolating a variable assigned
+later in the same body, beside a global the caller sets and the body
+defaults. It must report `laterv` and say nothing about `GLOBAL` --
+a report of `GLOBAL` means the "assigned nowhere else" half has gone,
+and silence altogether means function bodies are not being scoped at
+all, which is what the check did before.
+
+**Thirteen mutations were run against check 7**, each one killed: the
+original top-level shape; the same shape inside a function body; that
+shape planted in the real `build.sh` inside `build_one()`; a
+caller-set global read before its in-function default, which must stay
+silent; `--flag=value` and quoted `x=1`, which must not record
+assignments; an assignment inside a compound command, which must be
+read; a function opener the strict pattern cannot see; a function body
+never closed; the heredoc, comment and tab-terminator skips the
+earlier control covers; an unclosed heredoc; and each of the two
+floors against an impossible value. The suite is this round's, not an
+extension of the carried 230-case planted-input set, which lives out
+of tree and was not in this session.
+
+**Wave 1 was then run end to end as written, not read**, over the
+merge base to the working tree so that the round's own changes were in
+the range. All ten fenced blocks parse under `bash -n`, and the
+baselines hold: the setup records `AUDIT_ROOT` equal to `PWD` and
+`origin/develop` at `44fe26d` with its date; check 2 prints 190
+passed, 0 failed across its ten suite markers; check 6 its 34 rows
+and both controls; check 7 `build.sh` clean with its nine census
+lines and both controls reporting their planted defect; check 8 the
+same nine `sudo` lines and nothing from the per-invocation diff scan;
+check 9 `workflows read: 9` with no `FORBIDDEN` -- nine because the
+branch is not rebased onto the `develop` that dropped `renovate.yml`,
+which is the staleness item 2 was about; check 10 three jobs and one
+`GRANTED`; check 11 its six `set -x` lines; check 12 `NO PATTERN
+FILE` with its new sudo note; check 13 a non-shallow repository, 167
+commits scanned, the native binary absent and the container fallback
+reporting the one leak it plants; check 14 `PUSH-AUDIT.md`; check 16
+its four and four baseline lines from this file and nothing from any
+other; check 17 the three touched documents. Checks 5, 15 and 18
+print nothing.
+
+`pre-commit run --all-files` passes all eight hooks and rewrites
+nothing, and the suites are green at 190 checks across 10 suites. The
+fleet's `push-audit` criterion reports `pass` against the branch, and
+is not a no-op on it: downgrading the embedded `source-file-size`
+block to v1 makes it fail, naming the block and the version. The
+runbook is 2,792 lines, up from 2,605 -- 187 lines, most of them the
+reasoning for the five changed checks and the two new controls. The
+statement of reason needed no edit, because the eleventh round took
+the figures out of it.
+
 ### Phase 7. Push audit
 
 Status: Not started
@@ -2910,10 +3086,11 @@ into it.
 * **A regression test for `PUSH-AUDIT.md`'s wave-1 commands.** They
   are fenced Markdown, so pre-commit, shellcheck and
   `tools/run-tests.sh` never run them. Phase 6's R3 mitigation is a
-  manual run, and across eleven review rounds that control has found
-  **thirty-eight** `fix`-level defects in the wave-1 commands -- 6, 4,
-  3, 1, 5, 3, 1, 3, 3, 3 and 6, counting both the ones a review reported
-  and the ones a round found by sweeping the class behind a report --
+  manual run, and across twelve review rounds that control has found
+  **forty-two** `fix`-level defects in the wave-1 commands -- 6, 4,
+  3, 1, 5, 3, 1, 3, 3, 3, 6 and 4, counting both the ones a review
+  reported and the ones a round found by sweeping the class behind a
+  report --
   almost every one a check reporting clean on input it should have
   flagged, which is the single failure class the runbook is organised
   around. The shape is the
@@ -2952,6 +3129,16 @@ into it.
   mutant runs under `timeout` with a stdin that will not block
   forever, and a timeout counts as the case passing rather than as a
   stuck run.
+
+  The twelfth round named three cases for it, all of them shapes only
+  an executed command catches: an `export` inside a function body
+  whose dependency is assigned later in the same body, which is the
+  region check 7 did not read until that round; the same shape where
+  the name is also assigned at the top level, which must stay silent;
+  and a permission scope outside check 10's old name list, such as
+  `security-events: write` added to an existing `permissions:` block.
+  The thirteen-case suite that round ran against check 7 is the
+  starting point for the first two.
 
   **shakenfist/images#64 belongs with this work.** Nothing asserts
   that the element hooks under `elements/*/*.d/*` are committed

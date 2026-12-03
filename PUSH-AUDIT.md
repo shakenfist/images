@@ -314,11 +314,16 @@ PYTHON="${AUDIT_VENV}/venv/bin/python3"
 ### 1 and 2: lint and the suites
 
 ```
-# 1. Everything ci.yml's lint job runs on every pull request:
-# actionlint over .github/workflows/, the pinned shellcheck over
-# build.sh and tools/, skillsaw over the agent context, the
-# whitespace hooks and check-yaml. It is the same command there,
-# so a failure here is a failure there. The whitespace hooks
+# 1. Everything ci.yml's lint job runs on every pull request,
+# which is whatever .pre-commit-config.yaml configures: read that
+# rather than a list here, for the reason the shellcheck pin is
+# derived from it below. Today it is actionlint over
+# .github/workflows/, the pinned shellcheck over build.sh and
+# tools/, skillsaw over the agent context, the whitespace hooks,
+# check-yaml, check-merge-conflict and check-added-large-files --
+# the last at --maxkb=1024, and the only thing standing between
+# this repository and a committed image. It is the same command
+# there, so a failure here is a failure there. The whitespace hooks
 # rewrite files in place: run it on a committed tree, and treat
 # anything it modifies as a finding to commit before going on.
 pre-commit run --all-files
@@ -788,15 +793,37 @@ is how a real one gets past later.
 ### 7 and 8: values that do not survive to where they are read
 
 ```
-# 7. A top-level assignment whose value interpolates a variable
-# that is assigned further down the file. The value is empty at
-# that point and nothing says so, which is how an exported Loki
-# URL came to be built from a variable set thirty lines later
-# (#8, #22). Only the top level is read: inside a function the
-# order of the lines is not the order of execution, so a function
-# reading a variable its caller sets per call is correct and
-# would be a false positive. trap bodies are skipped for the same
-# reason. So are heredoc bodies, which are another language --
+# 7. An assignment whose value interpolates a variable assigned
+# further down the same scope. The value is empty at that point
+# and nothing says so, which is how an exported Loki URL came to
+# be built from a variable set thirty lines later (#8, #22). Two
+# scopes are read: the top level, and each function body as its
+# own ordered scope.
+#
+# Reading only unindented lines was this check's own blind spot
+# until now, because indentation is not function scope. Every
+# export in build.sh is indented, inside build_one(), which is
+# where this file's convention puts them and where its own
+# comment says ${cwd} can only be known -- so the shape this
+# check exists for could recur in the one region it never read.
+# A planted export interpolating a variable assigned a hundred
+# lines later, both inside build_one(), exits 0 on the scan this
+# replaced.
+#
+# Inside a function body the order of the lines is the order of
+# execution, but a function also reads variables its caller sets
+# per call, and that is not a defect. So a function-scope finding
+# needs both halves: the reference precedes the assignment, and
+# the name is assigned nowhere else in the file. A name the top
+# level or another function also assigns is skipped, which is the
+# blind spot chosen here and why LOKI_URL and stop_reason -- each
+# read inside a function and also assigned at the top level --
+# and LOKI_JOB, read in push_log_to_loki() and set as an
+# environment prefix by finish_run(), report nothing. The
+# converse is skipped too, an in-function read of a name assigned
+# only later at the top level, because whether the function runs
+# before that line is not something the text says. trap bodies
+# are skipped for the same reason. So are heredoc bodies, which are another language --
 # build.sh's Loki shipper is Python at column zero, and its
 # data=payload would otherwise read as a shell assignment -- and
 # comment lines, where a $name is prose. A heredoc is recognised
@@ -812,43 +839,106 @@ is how a real one gets past later.
 # resume reading the body -- Python, in build.sh's case -- as
 # shell, which is the false-positive class the skips exist for.
 #
-# The first argument is a floor on how much the awk read, for the
-# reason check 6 has one. This check's pass output used to be
-# silence, which is also what it prints if its top-level scan
-# stops reading usefully -- a top level that became indented, or a
+# The first two arguments are floors on how much the awk read,
+# for the reason check 6 has one. This check's pass output used
+# to be silence, which is also what it prints if its scan stops
+# reading usefully -- a top level that became indented, or a
 # heredoc skip that swallows the remainder -- and as with check 6
-# the control exercises the control's own input rather than
-# build.sh's shape. So it now always prints a census of what it
-# read, on every file, and fails outright below a floor.
-# build.sh yields 15 top-level assignments and 11 references
-# today, so its floor is 20 against the sum; the touched tools/
-# scripts and the control are too small and too various for a
-# floor, and get 0 and their census line. It reports no findings
-# today, so anything beyond the census lines is the change's.
+# the controls exercise their own input rather than build.sh's
+# shape. So it always prints a census of what it read, one line
+# per function body and one for the file, and fails outright
+# below either floor.
+#
+# There are two floors rather than one because a single floor on
+# the sum could be met by the function bodies alone while the top
+# level read nothing, which is this wave's failure class wearing
+# the census as cover. build.sh yields 15 top-level assignments
+# and 11 references, and 133 across its eight function scopes, so
+# its floors are 20 and 120; the touched tools/ scripts and the
+# controls are too small and too various for either, and get 0, 0
+# and their census lines.
+#
+# Three further reports exist because a scan that silently stops
+# scoping functions is the same silence as a pass. A line that
+# looks like a function opener but was not scoped fails the
+# check: the loose count and the strict one are derived
+# separately, so a drift in the strict pattern is reported rather
+# than inferred. A function body never closed at column zero
+# fails too, because its lines were read and never checked. A
+# one-line function at column zero reports as never closed, which
+# is loud and wrong rather than quiet and wrong; nothing here has
+# one. The converse is the blind spot left: a column-zero } inside
+# a function body that is not its closer ends the scope early, and
+# the rest of the body is then read as top level. Only heredocs
+# put one there today and those are skipped, and the function-body
+# floor is what would notice, because an early close moves lines
+# out of the count rather than into it.
+#
+# The assignment scan removes quoted spans and anchors each name
+# to a word boundary, so --preserve-env=A does not record an
+# assignment of env and "net.ifnames=0" does not record ifnames.
+# It still reads a leading export, declare, local, readonly or
+# typeset, the A=1 B=2 cmd prefix chain, and an assignment inside
+# a compound command such as `if ! staging=$(mktemp -d)`. A false
+# name here is not loud: it would mask a later real finding for
+# that name, which is why the anchoring is worth the lines. It
+# reports no findings today, so anything beyond the census lines
+# is the change's.
 check7() {
-    # A non-numeric first argument means the floor was left off the
-    # call, and the awk would then read stdin and hang rather than
-    # report anything at all.
-    case "$1" in '' | *[!0-9]*)
-        echo "check7: the first argument is the floor, a number" >&2
-        return 2 ;;
-    esac
-    # Exactly one file after the floor. With the file left off, the
+    # A non-numeric floor means one was left off the call, and the
+    # awk would then read stdin and hang rather than report anything
+    # at all.
+    for a in "$1" "$2"; do
+        case "${a}" in '' | *[!0-9]*)
+            echo "check7: the first two arguments are floors, both numbers" >&2
+            return 2 ;;
+        esac
+    done
+    # Exactly one file after the floors. With the file left off, the
     # awk is handed -v F= and an empty file name, and gawk ignores an
-    # empty argument and reads stdin instead: `check7 20` hangs at a
-    # terminal, and inside an audit whose stdin is a file or a pipe it
-    # reports a census of whatever that was, under an empty file name.
-    # Measured on GNU Awk 5.2.1 -- it does not fail on the empty name,
-    # so this is check 6's reason for the same guard rather than a
-    # tidier error message. A second file is the other half: this awk
-    # names "$2" in every line it prints and resets nothing at a file
-    # boundary, so the second would go unread while the census line
-    # spoke as though it had covered the pair.
-    if [ "$#" -ne 2 ]; then
-        echo "check7: exactly one file after the floor" >&2
+    # empty argument and reads stdin instead: `check7 20 120` hangs at
+    # a terminal, and inside an audit whose stdin is a file or a pipe
+    # it reports a census of whatever that was, under an empty file
+    # name. Measured on GNU Awk 5.2.1 -- it does not fail on the empty
+    # name, so this is check 6's reason for the same guard rather than
+    # a tidier error message. A second file is the other half: this
+    # awk names "$3" in every line it prints and resets nothing at a
+    # file boundary, so the second would go unread while the census
+    # line spoke as though it had covered the pair.
+    if [ "$#" -ne 3 ]; then
+        echo "check7: exactly one file after the two floors" >&2
         return 2
     fi
-    awk -v F="$2" -v floor="$1" '
+    awk -v F="$3" -v floor="$1" -v fnfloor="$2" '
+        # One scope per call: "" for the top level, the function name
+        # inside a body. References and assignments are recorded
+        # against the scope, and owner/nscope track whether a name is
+        # assigned in more than one of them.
+        function scan(line, scope,    s, n) {
+            s = line
+            while (match(s, /\$\{?[A-Za-z_][A-Za-z0-9_]*/)) {
+                n = substr(s, RSTART, RLENGTH); gsub(/[$\{]/, "", n)
+                if (!((scope, n) in ref)) { ref[scope, n] = FNR; nref[scope]++ }
+                s = substr(s, RSTART + RLENGTH)
+            }
+            # Quoted spans go before the assignment scan so that a
+            # value cannot contribute names: see the comment above on
+            # net.ifnames=0. References were taken from the whole
+            # line above, so an interpolation inside a quoted value
+            # still counts.
+            s = line
+            while (sub(/"[^"]*"?/, " ", s) || sub(/\047[^\047]*\047?/, " ", s))
+                ;
+            while (match(s, /(^|[ \t;&|(!])[A-Za-z_][A-Za-z0-9_]*=/)) {
+                n = substr(s, RSTART, RLENGTH - 1)
+                sub(/^[ \t;&|(!]/, "", n)
+                if (!((scope, n) in asgn)) { asgn[scope, n] = FNR; nasgn[scope]++ }
+                if ((n in owner) && owner[n] != scope) nscope[n] = 2
+                else if (!(n in nscope)) nscope[n] = 1
+                owner[n] = scope
+                s = substr(s, RSTART + RLENGTH)
+            }
+        }
         in_doc { if ($0 ~ (dash ? "^\t*" term "$" : "^" term "$")) in_doc = 0; next }
         /^[ \t]*#/ { next }
         !/\(\(/ && match($0, /(^|[^<])<<-?[ \t]*["\047]?[A-Za-z_][A-Za-z0-9_]*/) {
@@ -857,27 +947,59 @@ check7() {
             sub(/^[^<]*<<-?[ \t]*["\047]?/, "", term)
             in_doc = FNR
         }
-        /^[ \t]/ || /^[ \t]*trap / { next }
-        {
-            s = $0
-            while (match(s, /\$\{?[A-Za-z_][A-Za-z0-9_]*/)) {
-                n = substr(s, RSTART, RLENGTH); gsub(/[$\{]/, "", n)
-                if (!(n in ref)) { ref[n] = FNR; nref++ }
-                s = substr(s, RSTART + RLENGTH)
+        # Matched loosely on purpose, and below the heredoc and comment
+        # skips so that neither can inflate it: this is the independent
+        # half of the opener cross-check in END, independent in the
+        # pattern rather than in what it reads.
+        /\(\)[ \t]*\{/ { loose++ }
+        match($0, /^(function[ \t]+)?[A-Za-z_][A-Za-z0-9_]*[ \t]*\([ \t]*\)[ \t]*\{/) {
+            if (fn != "") {
+                printf "%s: function %s() opened at line %d is still open at line %d\n", \
+                    F, fn, fnline, FNR
+                bad = 1
             }
-            s = $0
-            while (match(s, /[A-Za-z_][A-Za-z0-9_]*=/)) {
-                n = substr(s, RSTART, RLENGTH - 1)
-                if (!(n in asgn)) { asgn[n] = FNR; nasgn++ }
-                s = substr(s, RSTART + RLENGTH)
-            }
+            fn = $0
+            sub(/^function[ \t]+/, "", fn)
+            sub(/[ \t]*\(.*$/, "", fn)
+            fnline = FNR
+            scopes++
+            next
         }
+        fn != "" && /^\}/ {
+            printf "%s: %s(): %d assignment(s) and %d reference(s) read\n", \
+                F, fn, nasgn[fn], nref[fn]
+            fnbodies += nasgn[fn] + nref[fn]
+            fn = ""
+            next
+        }
+        fn != "" {
+            if ($0 ~ /^[ \t]*trap /) next
+            scan($0, fn)
+            next
+        }
+        /^[ \t]/ || /^[ \t]*trap / { next }
+        { scan($0, "") }
         END {
-            printf "%s: %d top-level assignment(s) and %d reference(s) read\n", \
-                F, nasgn, nref
-            if (nasgn + nref < floor) {
-                printf "%s: EXTRACTION FAILED: %d read against a floor of %d; the awk no longer matches the file\n", \
-                    F, nasgn + nref, floor
+            if (fn != "") {
+                printf "%s: function %s() opened at line %d is never closed at column zero; its body was read but never checked\n", \
+                    F, fn, fnline
+                bad = 1
+            }
+            printf "%s: %d top-level assignment(s) and %d reference(s) read, plus %d across %d function scope(s)\n", \
+                F, nasgn[""], nref[""], fnbodies, scopes
+            if (loose != scopes) {
+                printf "%s: EXTRACTION FAILED: %d line(s) look like a function opener but %d scope(s) were entered\n", \
+                    F, loose, scopes
+                bad = 1
+            }
+            if (nasgn[""] + nref[""] < floor) {
+                printf "%s: EXTRACTION FAILED: %d read at the top level against a floor of %d; the awk no longer matches the file\n", \
+                    F, nasgn[""] + nref[""], floor
+                bad = 1
+            }
+            if (fnbodies < fnfloor) {
+                printf "%s: EXTRACTION FAILED: %d read inside function bodies against a floor of %d; the awk no longer matches the file\n", \
+                    F, fnbodies, fnfloor
                 bad = 1
             }
             if (in_doc) {
@@ -885,17 +1007,29 @@ check7() {
                     F, in_doc, term
                 bad = 1
             }
-            for (n in asgn)
-                if ((n in ref) && ref[n] < asgn[n]) {
+            for (k in asgn) {
+                split(k, p, SUBSEP)
+                if (!((p[1], p[2]) in ref)) continue
+                if (ref[p[1], p[2]] >= asgn[p[1], p[2]]) continue
+                # At the top level the order is the order. Inside a
+                # function body it is only a finding if no other
+                # scope assigns the name, because a caller that sets
+                # it per call is correct.
+                if (p[1] == "") {
                     printf "%s: %s is used at line %d and first assigned at line %d\n", \
-                        F, n, ref[n], asgn[n]
+                        F, p[2], ref[p[1], p[2]], asgn[p[1], p[2]]
+                    bad = 1
+                } else if (nscope[p[2]] == 1) {
+                    printf "%s: %s is used at line %d and first assigned at line %d, both inside %s()\n", \
+                        F, p[2], ref[p[1], p[2]], asgn[p[1], p[2]], p[1]
                     bad = 1
                 }
+            }
             exit (bad ? 1 : 0)
         }
-    ' "$2"
+    ' "$3"
 }
-check7 20 build.sh
+check7 20 120 build.sh
 # -z and read -d '' for the same reason as checks 3 and 4: an
 # unquoted $(git diff ...) splits a path on whitespace and
 # glob-expands it.
@@ -903,7 +1037,7 @@ git diff --name-only -z --diff-filter=d \
     "${AUDIT_RANGE:-origin/develop...HEAD}" \
     -- 'tools/*.sh' ':(exclude)tools/test-*.sh' | \
     while IFS= read -r -d '' f; do
-        check7 0 "${f}"
+        check7 0 0 "${f}"
     done
 
 # The control: the #22 shape, then a heredoc body and a comment
@@ -933,7 +1067,29 @@ printf '%s\n' \
     'late=1' \
     'patch=1' \
     'sneak=1' > "${control:?mktemp failed}/control.sh"
-check7 0 "${control}/control.sh"
+check7 0 0 "${control}/control.sh"
+
+# The second control: the shape above moved inside a function
+# body, which is the region the indentation skip used to hide,
+# next to a global the caller sets and the body defaults. It must
+# report its two census lines, then laterv used at line 3 and
+# first assigned at line 4, both inside f(), and nothing else. A
+# report of GLOBAL means the "assigned nowhere else" half of the
+# function-scope test has gone, and so has the reason function
+# bodies can be read at all. Silence altogether means they are
+# not being scoped, which is what this check did before. check7
+# exits non-zero when it reports anything, so this call's status
+# is expected too.
+printf '%s\n' \
+    'GLOBAL=""' \
+    'function f() {' \
+    '    export DIB_X="file://${laterv}/x"' \
+    '    laterv=$(pwd)' \
+    '    if [ -z "${GLOBAL}" ]; then' \
+    '        GLOBAL=default' \
+    '    fi' \
+    '}' > "${control:?mktemp failed}/control-fn.sh"
+check7 0 0 "${control}/control-fn.sh"
 rm -rf "${control:?}"
 
 # 8. A sudo invocation that assumes an environment variable
@@ -1004,15 +1160,32 @@ git grep -nI -E '(^|[^a-z])sudo ' \
     -- . ':(exclude)docs/plans' ':(exclude)PUSH-AUDIT.md' \
     ':(exclude)PLAN-TEMPLATE.md'
 
-# Added sudo lines that preserve nothing, which is the shape to
-# look at first. The optional group lets sudo be the first thing
-# on the added line, which is what a top-level script line or a
-# README command looks like. Same pathspec as the inventory
-# above, for the reason given there.
+# Added sudo invocations that preserve nothing, which is the
+# shape to look at first. Counted per invocation, not per line:
+# the filter this replaced dropped the whole line if
+# --preserve-env appeared anywhere on it, so
+# `sudo apt-get update && sudo --preserve-env=X ./build.sh` was
+# suppressed although its first sudo is unguarded, and that
+# two-sudo shape is already in the tree at gitleaks.yml. The
+# match lets sudo be the first thing on the added line, which is
+# what a top-level script line or a README command looks like.
+# -E guards as well as --preserve-env does. What it still cannot
+# see: a sudo whose environment dependency is on a continuation
+# line, and whether the names given to --preserve-env are the
+# ones the command actually reads -- check that by hand against
+# the inventory above. Same pathspec as that inventory, for the
+# reason given there.
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
     -- . ':(exclude)docs/plans' ':(exclude)PUSH-AUDIT.md' \
     ':(exclude)PLAN-TEMPLATE.md' | \
-    grep -nE '^\+(.*[^a-z])?sudo ' | grep -v -- '--preserve-env'
+    awk '/^\+/ {
+        s = $0; n = 0
+        while (match(s, /(^|[^a-z])sudo /)) {
+            s = substr(s, RSTART + RLENGTH)
+            if (s !~ /^(-E([ \t]|$)|--preserve-env)/) n++
+        }
+        if (n) printf "%d: %d unguarded sudo(s): %s\n", NR, n, $0
+    }'
 ```
 
 ### 9 to 13: the workflow and the secrets
@@ -1083,8 +1256,9 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # assertion is the point rather than a formality. The rule is
 # keyed on a path, not on the runner-and-root property that earns
 # it: the gate fires inside a test for the name, so a rename, or a
-# deletion, would leave the glob still reading nine workflows, the
-# inventory still printing nine trigger sets, nothing FORBIDDEN
+# deletion, would leave the glob still reading every other
+# workflow, the inventory still printing their trigger sets,
+# nothing FORBIDDEN
 # and an exit of zero -- the strongest gate in wave 1 retired with
 # no line of output to say so, which is this wave's whole failure
 # class. The assertion makes its absence as loud as an empty
@@ -1189,7 +1363,7 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 #
 # The parse is scoped to image-build.yml, deliberately and not as
 # an oversight: that is the workflow which runs untrusted upstream
-# code as root. The other eight workflows are covered by the diff
+# code as root. The other workflows are covered by the diff
 # grep below, which reports a permissions line added or moved
 # anywhere in .github/workflows/, and the gap that leaves is a
 # grant that landed in one of them before the audit range. Widening
@@ -1295,8 +1469,18 @@ for name in sorted(jobs):
         bad = True
 sys.exit(1 if bad else 0)
 '
+# Matched on shape rather than on a list of scope names. The
+# list this replaced held seven, and GitHub has more: it did not
+# name security-events, which codeql-analysis.yml grants as
+# write, nor checks, deployments, statuses, discussions, pages,
+# attestations or repository-projects, so a scope added to an
+# existing permissions: block in a workflow this check does not
+# parse was reported by nothing. The second alternative
+# over-matches any key: read|write|none mapping anywhere in the
+# diff, which is a report to read against the inventory above and
+# not a verdict, the same way check 9's diff grep reads.
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- '.github/workflows/*' | \
-    grep -nE '^\+[[:space:]]*(issues|contents|actions|pull-requests|packages|id-token|permissions):'
+    grep -nE '^\+[[:space:]]*(permissions:|[a-z-]+:[[:space:]]*(read|write|none)[[:space:]]*$)'
 
 # 11. set -x, or an echo of a secret, anywhere near the
 # publishing credentials. tools/publish-credentials.sh writes a
@@ -1495,6 +1679,9 @@ else
     echo "NO PATTERN FILE: ${SF_AUDIT_PRIVATE_NAMES} holds no patterns, so"
     echo "the deployment's own names were not checked. The two patterns above"
     echo "still ran; write the file to close the rest, and record this gap."
+    echo "A path under /root means this audit is running under sudo, which"
+    echo "resets HOME: the file is then not the invoking user's, and"
+    echo "SF_AUDIT_PRIVATE_NAMES is how to point at theirs."
 fi
 rm -f "${private_file:?}"
 
@@ -1721,7 +1908,7 @@ way, and every grep has either no hits or hits the management
 session has looked at and accepted.
 
 That list of checks is the wave-1 preamble's enumeration of the
-ones that read a file whole, in the same order, less 2 and 13,
+ones that read a file whole, as a sorted set, less 2 and 13,
 which are gated above on their own clauses instead -- 2 on the
 suite condition, 13 on `--is-shallow-repository`. The two lists are
 meant to be diffable by eye, and a check added to either belongs

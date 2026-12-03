@@ -1,5 +1,8 @@
-Thanks for your work on this. I appreciate it. Some final
-checks before I push.
+# Push audit
+
+The checks to work through before pushing a branch of this
+repository: eighteen mechanical ones to run, and four briefs for
+the sub-agents that read the change with judgment.
 
 ## How to use this runbook
 
@@ -354,7 +357,22 @@ pre-commit run --all-files
 # invariant the exit condition actually rests on, and the floor of
 # ten suites is the figure it states: a marker that stops matching
 # is then loud, rather than reporting a clean total over nothing
-# attributed to anything. The verdict comes back as an exit status
+# attributed to anything.
+#
+# The marker pattern is the whole of what run-tests.sh emits, not
+# its "=== " prefix: the runner globs test-*.sh and echoes the
+# basename, so the marker is "=== " followed by that name and
+# nothing else. A bare prefix made the marker count something a
+# suite could inflate -- a suite that ever printed a line starting
+# "=== " would be counted as another suite and would flush the
+# real one early, so it could hold the total above a floor a
+# deleted or no-longer-extracting suite had taken it below, which
+# is the same failure as keying on the count pattern. Anchored,
+# the only thing that can produce a marker is the runner, and
+# name = $2 is right by construction because the pattern forbids a
+# space. If a suite is ever named outside the glob the pattern
+# reads, its marker goes unread and the floor is what says so.
+# The verdict comes back as an exit status
 # as well, echoed on the line after, so reading it does not depend
 # on reading the text. The pipe would put tee's status in $?, so
 # the runner's own comes back out of PIPESTATUS[0] on the line
@@ -393,7 +411,7 @@ awk -v floor=10 '
         }
         p += lp; f += lf; suites++
     }
-    /^=== / { flush(); name = $2; seen = 0; next }
+    /^=== test-[^[:space:]]+\.sh$/ { flush(); name = $2; seen = 0; next }
     / passed, [0-9]+ failed\.?$/ {
         if (name == "") {
             printf "UNATTRIBUTED: a count line outside any suite: %s\n", $0
@@ -1244,6 +1262,21 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # above says what the file carried before. Check 10's diff grep
 # already reads this directory whole for permissions keys.
 #
+# workflow_call is in the grep but not in FORK_WRITABLE, and the
+# asymmetry is the point. It is the third route fork-authored code
+# takes to a job -- a reusable workflow runs with its caller's
+# trigger and context, so a workflow_call added to a file that
+# touches the self-hosted runner is reachable from whatever
+# triggers that file's callers -- but it is not forbidden in
+# itself, because ci.yml legitimately calls one. So a hit is a
+# question rather than a verdict, and the question is which
+# workflows may now invoke the file: read the hit against the
+# trigger inventory the first command printed, and if any caller
+# carries a fork-writable trigger the gate is that caller, not
+# this line. image-build.yml needs none of this, its dispatch-only
+# test being an equality against ["workflow_dispatch"], so what
+# the grep covers is the other workflows.
+#
 # Both suffixes are globbed. GitHub runs a workflow named .yaml as
 # readily as one named .yml, so a *.yml glob left the one trigger
 # gate in wave 1 blind to a legal file name -- and an empty glob
@@ -1322,7 +1355,7 @@ sys.exit(1 if bad else 0)
 '
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
     -- '.github/workflows/*' | \
-    grep -nE '^\+([[:space:]]*(-[[:space:]]+)?(push|pull_request|pull_request_target|workflow_run|schedule|issue_comment)\b|on:)'
+    grep -nE '^\+([[:space:]]*(-[[:space:]]+)?(push|pull_request|pull_request_target|workflow_run|workflow_call|schedule|issue_comment)\b|on:)'
 
 # 10. Which job in image-build.yml can reach an issue-writing
 # token. The answer today is one job, report-build-failures, which
@@ -1349,10 +1382,12 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # the top level's where it does not -- which is how a grant that
 # moves up to the top level reaches the build job, and this says so
 # by name rather than printing "(top level)" and leaving the
-# inference to the reader. issues or write-all is FORBIDDEN, and
-# exits non-zero, on a job that runs anywhere but a GitHub-hosted
-# runner, and GRANTED on one that does. The level is not the gate:
-# issues: read on the build job is still the question this asks.
+# inference to the reader. An issues: key, or a permissions: value
+# this cannot reduce to a mapping of scope to level, is FORBIDDEN
+# and exits non-zero on a job that runs anywhere but a
+# GitHub-hosted runner, and GRANTED on one that does. The level is
+# not the gate: issues: read on the build job is still the question
+# this asks, and so is permissions: read-all, which grants it.
 #
 # A label it cannot recognise counts as self-hosted -- a runner
 # group, a ${{ }} expression, a bare name. That direction is the
@@ -1457,9 +1492,23 @@ for name in sorted(jobs):
               " repository default token scope" % name)
         bad = True
         continue
+    # An issues: key is reach whatever its level, because the level
+    # is not the gate. So is either shape grants() could not reduce
+    # to a mapping of scope to level: the blanket string form, where
+    # read-all grants issues: read exactly as write-all does, and a
+    # value that is neither a mapping nor a string at all. Keyed on
+    # the two synthetic names grants() gives those shapes rather
+    # than on a list of words, so a blanket word GitHub adds, or a
+    # value this cannot read, is reach with no edit here. That is
+    # the direction the runner classifier above already takes -- be
+    # loud about a shape it could not classify rather than clear a
+    # job it never read -- and a word list was the blind spot:
+    # read-all exited zero over a build job it had just granted
+    # issues: read, which is the whole failure class of this wave,
+    # in the check whose own comment says the level is not the gate.
     reach = sorted(k for k in eff if k == "issues")
     reach += sorted("%s: %s" % (k, eff[k]) for k in eff
-                    if isinstance(eff[k], str) and eff[k] == "write-all")
+                    if k in ("(all)", "(unreadable)"))
     if not reach:
         continue
     if hosted(job):

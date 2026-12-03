@@ -2905,6 +2905,151 @@ reasoning for the five changed checks and the two new controls. The
 statement of reason needed no edit, because the eleventh round took
 the figures out of it.
 
+**Thirteenth review round: 1 fix, 7 consider, 2 none** (from 2 fix, 7
+consider, 1 none). The `fix` item was taken, and three of the seven
+`consider` items. Four were declined.
+
+* **Check 10 exited zero on `permissions: read-all`, in the check
+  whose own comment says the level is not the gate** (item 1, `fix`).
+  `grants()` reduces the blanket string form to the synthetic key
+  `(all)`, and `reach` then tested `eff[k] == "write-all"` alone. So
+  a top level, or a build job, carrying `read-all` printed its census
+  line, matched nothing, `continue`d, and exited zero -- while
+  granting the build job `issues: read`, which the comment four
+  paragraphs above says is still the question this check asks. A
+  check reading clean on the input it says it would flag is the one
+  failure class the whole file is arranged around, and this is the
+  second round running in which the check that found it was the
+  file's own stated rule read against its own code.
+
+  **Sweeping the class found two more shapes behind the reported
+  one.** The reported fix is a word list of two, and a word list was
+  the defect rather than its length: `permissions: read-everything`,
+  or any blanket word GitHub adds later, cleared the job just as
+  `read-all` did; and a `permissions:` value that is neither a
+  mapping nor a string -- a list, a number -- becomes
+  `(unreadable)`, whose `repr` is a string that matched no word
+  either, so a value the check could not read cleared the job it
+  could not read it for. Both are the direction the runner
+  classifier directly above already rejects: be loud about a shape
+  it could not classify rather than clear a job it never read. The
+  fix is therefore keyed on the two synthetic names `grants()` gives
+  the shapes it could not reduce, not on a list of words, so a new
+  blanket word is reach with no edit here. The baseline does not
+  move: `image-build.yml`'s top level is `contents: read`, a mapping,
+  so the shipped tree prints the same three job lines and the same
+  one `GRANTED` it did before, byte for byte.
+
+* **`workflow_call` added to check 9's diff grep, and not to
+  `FORK_WRITABLE`** (item 2, `consider`, taken). It is the third
+  route fork-authored code takes to a job -- a reusable workflow runs
+  with its caller's trigger and context -- but forbidding it outright
+  would be wrong, because `ci.yml` legitimately calls one. So the
+  grep reports it and the comment says how to read a hit: which
+  workflows may now invoke the file, read against the trigger
+  inventory the first command printed, with the gate being the
+  caller rather than this line. `image-build.yml` needs none of it,
+  its dispatch-only test being an equality against
+  `["workflow_dispatch"]`, so what this covers is the other eight.
+  No workflow carries the trigger today, and the grep reports the
+  same nothing over the audit range that it did before.
+
+* **Check 2's suite-marker pattern anchored to what `run-tests.sh`
+  actually emits** (item 6, `consider`, taken). The awk keyed on
+  `/^=== /`, which is a prefix a suite's own output can produce, so
+  the marker count the floor of ten is checked against was
+  inflatable by the thing being counted. Demonstrated rather than
+  argued, on a planted log built from the real one: delete
+  `test-verify-release.sh` and have a surviving suite print
+  `=== group: credentials` with a per-group count under it, and the
+  shipped awk reports ten markers, nine with a verdict, no
+  `EXTRACTION FAILED`, and `EXTRA COUNTS: group:` against a name
+  that is not a suite -- an auditor sent to debug `test-publish.sh`
+  while a deleted suite goes unmentioned. The anchored pattern,
+  `/^=== test-[^[:space:]]+\.sh$/`, is the runner's own `test-*.sh`
+  glob translated, reports nine markers and the floor breach that
+  names the real condition, and makes `name = $2` right by
+  construction because the pattern forbids a space.
+
+* **The runbook opens with an H1 rather than a greeting** (item 3,
+  `consider`, taken). Its first two lines were "Thanks for your work
+  on this. I appreciate it. Some final checks before I push." --
+  session framing, carried in from how the file was first drafted,
+  addressed to somebody who is not the reader arriving from the
+  `AGENTS.md` link. Every other document here opens with a single
+  `#` title, and the file had none for an outline or a nav to key
+  on. Replaced with `# Push audit` and a sentence saying what the
+  file is. Neither grep in check 16 gains a line from it, and the
+  embedded blocks are untouched, so the fleet criterion is
+  unaffected.
+
+* **Four declined.** The pattern file for check 12 (item 4) is a
+  precondition for Phase 7 rather than a change here, and writing it
+  needs the deployment's own names; the runbook already prints the
+  gap and says `SF_AUDIT_PRIVATE_NAMES` is how to point at a file
+  elsewhere. The non-trusting shellcheck pin (item 5) is already
+  disclosed in the comment above it, which says to read the rev
+  before running the install against a branch that is not your own,
+  and the derived form is correct for the pre-push use this file is
+  written for. The file's length (item 8) asks for no change and
+  names the same seam as item 7. And item 7 itself, the wave-1
+  regression test, is declined for the seventh round on the same
+  grounds: this phase touches no `tools/` code. The round's cases
+  are added to the item's starting set below.
+
+* **The commit history is per-round rather than the three the step
+  plan names** (item 9, `consider`, recorded rather than squashed).
+  Kept deliberately: thirteen rounds of fixes squashed into "Write a
+  pre-push audit runbook." would discard the only record of which
+  defect each change answers, and the reasoning in those messages is
+  the same reasoning these notes exist to keep. The runbook's
+  management checklist line -- "Commit history is clean: no fixups
+  that should be squashed" -- is answered here rather than left
+  silently true: these are not fixups, each is independently
+  reviewable, and the history was already rebuilt once deliberately
+  (to remove the `AKIA` literal from the seventh round).
+
+**Thirteen cases were run against check 10**, as a planted-input
+harness over a copy of the real `image-build.yml`: `read-all` at the
+top level and on the build job, `write-all` at the top level, an
+unrecognised blanket word, a list and an integer as the
+`permissions:` value, `issues: read` and a flow-mapping `issues:
+write` on the build job, `permissions: {}` granting nothing, no
+`permissions:` key anywhere, `read-all` on the *hosted* job which
+must be `GRANTED` and not `FORBIDDEN`, and no jobs at all. Six failed
+against the shipped command -- the reported shape, the job-level
+`read-all`, the unknown word, both unreadable values, and the hosted
+`read-all` -- and all thirteen pass against the fix. Check 2 carries
+two planted logs built from the real one, the inflating case above
+and the same case without the deletion.
+
+**Wave 1 was then run end to end as written, not read**, over the
+merge base to the working tree so that the round's own changes were
+in the range. All ten fenced blocks parse under `bash -n`, and every
+baseline holds: check 2 prints 190 passed, 0 failed across its ten
+suite markers under the anchored pattern; check 6 its 34 rows and
+both controls; check 7 `build.sh`'s 15 top-level assignments plus 133
+across eight function scopes, with both controls reporting their
+planted defect; check 8 the same nine `sudo` lines; check 9
+`workflows read: 9` with no `FORBIDDEN` and nothing from the widened
+diff grep; check 10 three jobs, one `GRANTED`, no `FORBIDDEN`; check
+11 its six `set -x` lines; check 12 `NO PATTERN FILE`; check 13 a
+non-shallow repository, 169 commits, the native binary absent and the
+container fallback reporting the one leak it plants; check 14
+`PUSH-AUDIT.md` alone; check 16 its four and four baseline lines from
+this file and nothing from any other; check 17 the three touched
+documents. Checks 5, 15 and 18 print nothing.
+
+`pre-commit run --all-files` passes all eight hooks and rewrites
+nothing, and the suites are green at 190 checks across 10 suites. The
+fleet's `push-audit` criterion reports `pass` against the branch, and
+is not a no-op on it, mutated both ways: removing the `AGENTS.md`
+reference and downgrading the embedded `source-file-size` block to v1
+each make it fail, naming the right thing. The runbook is 2,841
+lines, up from 2,792 -- 49 lines, almost all of them the reasoning
+for the three changed checks. The statement of reason needed no edit,
+because the eleventh round took the figures out of it.
+
 ### Phase 7. Push audit
 
 Status: Not started
@@ -3086,11 +3231,11 @@ into it.
 * **A regression test for `PUSH-AUDIT.md`'s wave-1 commands.** They
   are fenced Markdown, so pre-commit, shellcheck and
   `tools/run-tests.sh` never run them. Phase 6's R3 mitigation is a
-  manual run, and across twelve review rounds that control has found
-  **forty-two** `fix`-level defects in the wave-1 commands -- 6, 4,
-  3, 1, 5, 3, 1, 3, 3, 3, 6 and 4, counting both the ones a review
-  reported and the ones a round found by sweeping the class behind a
-  report --
+  manual run, and across thirteen review rounds that control has
+  found **forty-six** `fix`-level defects in the wave-1 commands --
+  6, 4, 3, 1, 5, 3, 1, 3, 3, 3, 6, 4 and 4, counting both the ones a
+  review reported and the ones a round found by sweeping the class
+  behind a report --
   almost every one a check reporting clean on input it should have
   flagged, which is the single failure class the runbook is organised
   around. The shape is the
@@ -3139,6 +3284,21 @@ into it.
   `security-events: write` added to an existing `permissions:` block.
   The thirteen-case suite that round ran against check 7 is the
   starting point for the first two.
+
+  The thirteenth round added two suites of its own, both of which
+  belong here rather than in a session's scratch directory. Thirteen
+  cases against check 10's permissions parse, six of which failed
+  against the shipped command, cover the blanket string form in both
+  directions (`FORBIDDEN` on a self-hosted job, `GRANTED` on a
+  hosted one), a blanket word the parse does not recognise, a
+  `permissions:` value that is neither a mapping nor a string, and
+  the shapes that already worked so the fix cannot regress them.
+  Two planted `run-tests.sh` logs against check 2 cover a suite
+  whose own output contains a line beginning `=== `, which inflated
+  the marker count the floor of ten is checked against. Both suites
+  build their input from the real tree, which is the constraint the
+  harness has to keep: a fixture `image-build.yml` copied and edited
+  in memory, and a log captured from a real run and then mutated.
 
   **shakenfist/images#64 belongs with this work.** Nothing asserts
   that the element hooks under `elements/*/*.d/*` are committed

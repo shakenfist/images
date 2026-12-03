@@ -1629,9 +1629,12 @@ and is recorded here as the round made it. That crosses the
 1,500 that its own `source-file-size` block says needs a stated
 reason, and this is the reason. The fourth round moved this statement
 into the runbook's own "How to use this runbook", because check 14
-sends a reader there to find it and only the plan had it. Wave 2's briefs and the ten embedded
-blocks are about 270 lines, and the blocks have to be in this file
-for the fleet criterion to read them. The rest is wave 1, whose
+sends a reader there to find it and only the plan had it. The ten
+embedded blocks are about 270 lines and have to be in this file for
+the fleet criterion to read them; the eleventh round found that this
+sentence read as though wave 2's briefs were inside that figure
+rather than several times it, and the runbook's copy of the argument
+now gives no apportionment at all. The rest is wave 1, whose
 comments say which blind spots each check chose; the block itself
 forbids reducing length by deleting those. The seam a split would
 follow is wave 1's commands, which belong in an executable script
@@ -2583,6 +2586,149 @@ checks and the rest the precondition paragraph and the setup's three
 new commands. The statement of reason in "How to use this runbook" is
 unchanged and still names the same seam.
 
+**Eleventh review round: 1 fix, 1 document, 5 consider, 5 none** (from 1
+fix, 1 document, 6 consider, 3 none). The `fix`, the `document` and four
+of the five `consider` items were taken, one of those only in part. The
+fifth was declined.
+
+* **Check 9's dispatch-only gate was keyed on a file name, so a rename
+  retired it in silence** (item 1, `fix`). The strongest gate in wave 1
+  -- `image-build.yml` must be triggered by `workflow_dispatch` alone,
+  because its job runs `build.sh` as root on a self-hosted runner whose
+  key reaches the CI mesh -- fired inside `if
+  path.endswith("image-build.yml")`. Rename or delete that workflow and
+  the glob still read nine files, the inventory still printed nine
+  trigger sets, nothing was `FORBIDDEN` and the check exited zero: the
+  gate gone with no line of output to say so, which is the failure class
+  the whole wave is arranged around. `DISPATCH_ONLY` is now a tuple of
+  paths asserted present before the loop, so its absence is as loud as
+  an empty directory. Sweeping the class found a second hole in the same
+  conditional: `endswith` also accepted any path *ending* in the name,
+  so a `sf-image-build.yml` would have been gated as though it were the
+  workflow in question while the real one went unchecked -- the gate now
+  compares the whole root-relative path, which is also what check 10
+  does. The rest of wave 1's name-keyed readers were checked and all
+  fail loudly: check 10 opens its path outright and raises
+  `FileNotFoundError`, and checks 2, 3, 6, 7 and 8 hand `build.sh` and
+  `tools/run-tests.sh` to shellcheck, awk and grep, which error on a
+  path that is not there. That is recorded in the comment so the next
+  reader does not re-derive it.
+
+* **The statement of reason mis-apportioned the file's own length**
+  (item 2, `document`). It said about 270 lines were wave 2's briefs and
+  the ten embedded blocks together, with the rest wave 1. Measured on
+  the shipped file the blocks alone are 270, wave 2 is about 750 and
+  wave 1 about 1,550: the figure was the third round's, carried forward
+  while the briefs grew, and it understated the one component a split
+  could plausibly move. The paragraph now gives no apportionment at all,
+  for the reason it already gives for not stating the total -- a figure
+  written there is a baseline nothing bumps and nothing checks -- and
+  points at `grep -n '^## '` instead, which prints the section
+  boundaries and leaves the arithmetic to the reader. The third round's
+  note above now says which half of the sentence was wrong rather than
+  repeating it.
+
+* **The setup fetched without a guard and never recorded what it
+  resolved** (item 3, `consider`, taken). `git fetch origin` is there
+  because `origin/develop` is a cached ref whose staleness widens the
+  audit silently, and a failed fetch -- offline host, expired credential
+  -- left that stale ref in place while the range totals stayed non-zero
+  and plausible. The failure was loud on stderr and nowhere in the
+  recorded evidence, and nothing pinned which commit the audit was
+  actually scoped against. The fetch now carries an `|| echo` that says
+  to stop, and `git rev-parse origin/develop` with its commit date are
+  recorded beside `AUDIT_ROOT`: a sha and a date are comparable against
+  the remote by eye, which is what makes the precondition observed.
+
+* **Check 2 printed one counter and gated on another** (item 4,
+  `consider`, taken). The census line printed `suites`, incremented only
+  where a suite produced a usable count, while the floor of ten was
+  checked against `markers`. A suite crashing before its verdict line
+  therefore printed `9 suite(s)` with no `EXTRACTION FAILED` -- the
+  verdict and the exit status were both right, but the number on screen
+  was not the number the check gated on, and the exit condition sent an
+  auditor to read the wrong one. The census now prints both figures and
+  the exit condition names the marker count as the one the floor is
+  checked against.
+
+* **Check 5's diff-header rule could be triggered by content** (item 5,
+  `consider`, taken). `/^(@@|\+\+\+ |--- |diff |index )/` cannot tell a
+  real `--- a/path` header from a *removed* line whose own text begins
+  `-- `, which the diff renders as `--- `. The buffer was then cleared
+  by content, so a suppression whose rationale sat just above such a
+  line printed as reason-free: the `-U1` misreading the ninth round's
+  `delete p` was added to prevent, in a case that fix did not reach. The
+  two file-header alternatives now carry their path prefixes. `@@`,
+  `diff ` and `index ` stay unanchored, because a context line starts
+  with a space and an added or removed one with its sign, so none of the
+  three can occur as content at column zero -- and the `@@` before every
+  hunk body is what keeps the buffer empty at the boundaries, which is
+  the property the tightening had to not lose.
+
+* **`check6` wrote `floor` into the auditor's namespace** (item 7,
+  `consider`, taken in part). Wave 1 is run as a sequence of pasted
+  blocks in one interactive shell, so a bare assignment inside a
+  function is the auditor's variable; `local` now. The rest of the item,
+  renaming `f`, `n`, `control`, `private_file` and `run_tests_log` to an
+  `audit_` prefix, was not taken: `f` and `n` are assigned inside a
+  `while` fed by a pipe, which bash runs in a subshell, so they never
+  reach the caller at all -- verified, and carried as a case -- and the
+  three that do leak are assigned before use by every consumer, under
+  `:?` guards. Renaming five temporaries across four checks in a file
+  nothing executes buys no reachable defect and risks one.
+
+Declined: item 6 (`consider`), that wave 1's commands remain untested
+fenced Markdown. The review states plainly that it is not blocking and
+that the plan has declined it four times on consistent grounds; this is
+the fifth, on the same grounds, and the item is already this plan's own
+position under *Future work*, whose figures are updated this round. The
+five `none` items need no change: items 8, 9, 10 and 11 are disclosures
+this plan made deliberately, and item 12 says the plan may cite its own
+figures freely, which is why the runbook does not.
+
+**The carried planted-input harness is now 230 cases**, up from the
+tenth round's 192. Eight carried cases were repaired first, all of them
+cases this round's changes invalidated rather than broke: check 9's
+`FORBIDDEN` now names the whole path, and two of its fixtures had no
+`image-build.yml`, so the new presence assertion fired on input the case
+was not about; check 2's four census assertions quoted the single-figure
+line. Thirty-eight new cases cover this round: check 9's gate present
+and satisfied, missing, renamed, and present under a near-miss name,
+each with the control that shows the pre-round command passing the same
+input; check 2's two-figure census against a crashed suite, with the
+single-figure form as the control; check 5's removed `-- ` line above a
+reason-free suppression, with the loose header rule as the control and a
+second fixture asserting a real header still empties the buffer; the
+setup's fetch guard against a fixture with an unreachable remote, with
+the unguarded form as the control; and `check6`'s floor against a
+`SENTINEL` the caller set, with the non-`local` form as the control.
+
+**Wave 1 was then run end to end as written, not read**, over the merge
+base to the working tree so that the round's own changes were in the
+range. All nine fenced blocks parse under `bash -n`, and the baselines
+hold: the setup records `AUDIT_ROOT` equal to `PWD` and now
+`origin/develop` at `44fe26d` with its date; check 2 prints `10 suite
+marker(s), 10 with a verdict: 190 passed, 0 failed` with a verdict exit
+of 0; check 6 its 34 rows and both controls; check 7 15 assignments and
+11 references, and its control's `BAR`; check 8 the same nine `sudo`
+lines; check 9 `workflows read: 9` with no `FORBIDDEN`; check 10 three
+jobs and one `GRANTED`; check 11 its six `set -x` lines; check 12 `NO
+PATTERN FILE`; check 13 a non-shallow repository, 167 commits against
+166 scanned, with the container fallback reporting the one leak it
+plants; check 14 `PUSH-AUDIT.md`; check 16 its four and four baseline
+lines from this file and nothing from any other; check 17 the three
+touched documents. Checks 5, 15 and 18 print nothing.
+
+`pre-commit run --all-files` passes all eight hooks and rewrites
+nothing, and the suites are green at 190 checks across 10 suites. The
+fleet's `push-audit` criterion reports `pass` against the branch,
+mutation checked both ways again: downgrading the embedded
+`source-file-size` block to v1 and removing `AGENTS.md`'s reference each
+make it fail, for the right reason. The runbook is 2,605 lines, up from
+2,526 -- 79 lines, most of them the reasoning for the five changes to
+the checks. The statement of reason is the one place a figure was
+removed rather than added.
+
 ### Phase 7. Push audit
 
 Status: Not started
@@ -2764,9 +2910,9 @@ into it.
 * **A regression test for `PUSH-AUDIT.md`'s wave-1 commands.** They
   are fenced Markdown, so pre-commit, shellcheck and
   `tools/run-tests.sh` never run them. Phase 6's R3 mitigation is a
-  manual run, and across ten review rounds that control has found
-  **thirty-two** `fix`-level defects in the wave-1 commands -- 6, 4,
-  3, 1, 5, 3, 1, 3, 3 and 3, counting both the ones a review reported
+  manual run, and across eleven review rounds that control has found
+  **thirty-eight** `fix`-level defects in the wave-1 commands -- 6, 4,
+  3, 1, 5, 3, 1, 3, 3, 3 and 6, counting both the ones a review reported
   and the ones a round found by sweeping the class behind a report --
   almost every one a check reporting clean on input it should have
   flagged, which is the single failure class the runbook is organised
@@ -2786,7 +2932,7 @@ into it.
   commands. Two things make it cheap now rather than later. The
   extractor exists and has been carried through three rounds (sixth
   round note: fenced-block split, statement grouping with real quote
-  scanning, selection by unique signature), and so does a 192-case
+  scanning, selection by unique signature), and so does a 230-case
   planted-input set with a control showing which cases are
   round-specific. What is left is making it survive CI:
   `tools/run-tests.sh` globs `tools/test-*.sh`, so a harness landed

@@ -36,12 +36,19 @@ without a reviewed statement of reason. Check 14 prints the
 current figure -- the number is not restated here, because a file
 that measures itself has one baseline guaranteed to rot -- and
 sends the next auditor here to find the statement of reason. It
-is this. About 270 lines are wave 2's briefs and the ten embedded
-shared blocks, which have to live in this file for the fleet
-criterion to read them. The rest is wave 1,
-whose comments record which blind spots each check chose; the
+is this. The ten shared blocks are copied byte for byte from
+`shakenfist/development` and have to live in this file for the
+fleet criterion to read them; they sit inside wave 2's briefs,
+and they are the smaller part of wave 2 rather than the whole of
+it. Wave 1 is the rest, and the bulk of the file, because its
+comments record which blind spots each check chose; the
 block itself forbids shortening a file by deleting that kind of
-comment. The seam a split would follow is wave 1's commands,
+comment. How the length divides between the three is not given
+here as line counts, for the same reason the total is not:
+`grep -n '^## '` prints the section boundaries and the
+arithmetic off them is one subtraction, where a figure written
+here would be a third baseline nothing bumps and nothing checks.
+The seam a split would follow is wave 1's commands,
 which belong in an executable script -- the regression test
 recorded under future work in
 [docs/plans/PLAN-image-build-modernisation.md](docs/plans/PLAN-image-build-modernisation.md)
@@ -242,7 +249,22 @@ echo "AUDIT_ROOT=${AUDIT_ROOT} PWD=${PWD}"
 
 # origin/develop is a cached ref: without this a stale clone
 # widens the audit silently, even under the range rules above.
-git fetch origin
+# A fetch that fails -- offline host, expired credential -- leaves
+# that stale ref exactly where it was, and the range totals below
+# are then non-zero and plausible, so nothing downstream reads as
+# wrong. The error goes to stderr, which the wave's reporting rule
+# already requires to be read, but the guard puts it in the
+# recorded output beside everything else. The two lines after it
+# pin which commit the audit was scoped against: a sha and a
+# commit date are comparable against the remote by eye, which is
+# what makes this precondition observed rather than assumed. With
+# an explicit AUDIT_RANGE they are context rather than the scope,
+# and the fetch still matters, because the clone has to hold the
+# shas that range names. Record all three beside AUDIT_ROOT.
+git fetch origin || \
+    echo "AUDIT: fetch failed; origin/develop may be stale, stop here"
+git rev-parse origin/develop
+git log -1 --format=%cI origin/develop
 
 # The range, and how much is in it. Record all three lines in the
 # report: they are wave 1's equivalent of the totals every wave 2
@@ -377,7 +399,15 @@ awk -v floor=10 '
     }
     END {
         flush()
-        printf "%d suite(s): %d passed, %d failed\n", suites, p, f
+        # Both counters, because the floor is checked against the
+        # marker count and only the marker count: a suite that
+        # crashed before its verdict line is a marker without a
+        # verdict, so printing the verdict count alone would show
+        # one number on screen while the clause below gated on
+        # another, and an auditor reading the exit condition
+        # literally could not tell which had failed.
+        printf "%d suite marker(s), %d with a verdict: %d passed, %d failed\n", \
+            markers, suites, p, f
         if (markers < floor) {
             printf "EXTRACTION FAILED: %d suite marker(s) against a floor of %d; run-tests.sh no longer reports as expected\n", \
                 markers, floor
@@ -479,9 +509,23 @@ git diff --name-only -z --diff-filter=d \
 # what makes the buffer empty at every boundary rather than at the
 # ones a reader thought of. Whole-array delete is a GNU awk
 # extension, which the preamble already requires.
+#
+# The two file-header alternatives carry their path prefixes
+# because a bare `+++ ` or `--- ` is not only a header in this
+# stream. A removed line whose own text begins `-- ` renders with
+# the diff's minus as `--- `, and an added line beginning `++ `
+# as `+++ `, so the loose form let content clear the buffer and a
+# directive three lines below such a line printed as reason-free
+# -- the -U1 misreading again, in the direction that cries wolf
+# rather than the one that passes. Nothing in the tree has that
+# shape today. @@, diff and index stay unanchored: a context line
+# starts with a space and an added or removed one with its sign,
+# so none of the three can occur as content at column zero, and
+# the @@ before every hunk body is what keeps the buffer empty at
+# the boundaries. A real header is followed by one anyway.
 git diff -U3 "${AUDIT_RANGE:-origin/develop...HEAD}" \
     -- 'build.sh' 'tools/*.sh' 'elements/*' | \
-    awk '/^(@@|\+\+\+ |--- |diff |index )/ { delete p; next }
+    awk '/^(@@|diff |index )/ || /^(\+\+\+|---) (a\/|b\/|\/dev\/null)/ { delete p; next }
          /^\+.*# shellcheck disable/ {
              for (i = 1; i <= 3; i++) if (p[i] != "") print p[i]
              print
@@ -593,7 +637,11 @@ check6() {
         echo "check6: exactly one file, or -, after the floor" >&2
         return 2
     fi
-    floor="$1"
+    # local, because wave 1 is run as a sequence of pasted blocks in
+    # one interactive shell: a bare floor= here writes to the
+    # auditor's own namespace, and this is the only shell assignment
+    # in wave 1 that does so from inside a function.
+    local floor="$1"
     shift
     awk -v floor="${floor}" '
         /^ *output="\/srv\/sf-images\/output\// {
@@ -1030,16 +1078,41 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # wrong working directory looks like and is also what a clean
 # inventory looks like. The printed count is the census the
 # preamble's rule asks of a check that reads files whole.
+#
+# DISPATCH_ONLY is asserted present before the loop, and that
+# assertion is the point rather than a formality. The rule is
+# keyed on a path, not on the runner-and-root property that earns
+# it: the gate fires inside a test for the name, so a rename, or a
+# deletion, would leave the glob still reading nine workflows, the
+# inventory still printing nine trigger sets, nothing FORBIDDEN
+# and an exit of zero -- the strongest gate in wave 1 retired with
+# no line of output to say so, which is this wave's whole failure
+# class. The assertion makes its absence as loud as an empty
+# directory. The other half of keying on a path is that a second
+# workflow running build code as root under another name is not
+# covered: add its path to the tuple, which is also what check 10
+# needs and the only edit either takes. That conditional was the
+# one silent case in wave 1. The rest of the name-keyed readers
+# fail loudly where the name stops resolving -- check 10 opens its
+# path outright and raises FileNotFoundError, and check 2, 3, 6, 7
+# and 8 pass build.sh and tools/run-tests.sh to shellcheck, awk
+# and grep, which error on a path that is not there.
 "${PYTHON}" -I -c '
 import glob, sys, yaml
 
 FORK_WRITABLE = ("pull_request_target", "workflow_run")
+DISPATCH_ONLY = (".github/workflows/image-build.yml",)
 paths = sorted(glob.glob(".github/workflows/*.yml")
                + glob.glob(".github/workflows/*.yaml"))
 print("workflows read: %d" % len(paths))
 if not paths:
     sys.exit("FORBIDDEN: no workflow files found; wrong working directory?")
 bad = False
+for name in DISPATCH_ONLY:
+    if name not in paths:
+        print("FORBIDDEN: %s was not among the workflows read; its "
+              "dispatch-only gate did not run" % name)
+        bad = True
 for path in paths:
     doc = yaml.safe_load(open(path)) or {}
     # PyYAML reads the bare key "on" as the boolean True.
@@ -1063,8 +1136,9 @@ for path in paths:
         print("FORBIDDEN: %s has no trigger set at all" % path)
         bad = True
         continue
-    if path.endswith("image-build.yml") and names != ["workflow_dispatch"]:
-        print("FORBIDDEN: image-build.yml must be triggered by workflow_dispatch alone")
+    if path in DISPATCH_ONLY and names != ["workflow_dispatch"]:
+        print("FORBIDDEN: %s must be triggered by workflow_dispatch alone"
+              % path)
         bad = True
     reachable = [n for n in names if n in FORK_WRITABLE]
     if reachable:
@@ -1630,9 +1704,14 @@ Exit condition: wave 1 passes when the root recorded in the setup
 is the repository being audited and equals `PWD`, the range totals
 recorded there are non-zero and match the range being audited,
 `pre-commit` is clean, checks 2, 6 and 7 report a census at or
-above their floors -- ten suites, 34 dispatch blocks, and 15
+above their floors -- ten suite markers, 34 dispatch blocks, and 15
 assignments with 11 references today, which is what the floors of
-10, 30 and 20 are set under -- `tools/run-tests.sh` reports an
+10, 30 and 20 are set under. Check 2's census prints two figures
+and the floor of ten is checked against the first, the marker
+count: the second is how many of those markers reached a verdict
+line, and a marker that did not is named on its own line and fails
+the check through the verdict exit rather than through the floor.
+`tools/run-tests.sh` reports an
 exit of 0 and check 2 a verdict exit of 0, with a total of 190 or
 an explained fall, check 13 reports a non-shallow
 repository, checks 3, 4, 6, 7, 8, 9, 10, 11 and 14 report what

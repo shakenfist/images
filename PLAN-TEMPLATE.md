@@ -255,15 +255,14 @@ copy lives in shakenfist/development at
      wrong is not.
 <!-- shared-block-end -->
 
-**In this repository.** There is no `PUSH-AUDIT.md` yet, so until
-one exists the final phase says that the runbook is absent and
-records what was done instead: the checklist above, plus the
-failure modes this repository actually has -- a hardcoded release
-codename that does not match the element it is paired with, a
-variable exported before the value it depends on is assigned, and a
-`sudo` call that assumes an environment variable survives into it.
-Creating `PUSH-AUDIT.md` is itself a candidate phase for the plan
-that removes this paragraph.
+**In this repository.** The runbook exists, at `PUSH-AUDIT.md`,
+and a plan's push-audit phase runs it over the plan's accumulated
+diff. The failure modes this repository actually has are both what
+the runbook asks about and what a plan should check its own phases
+against: a hardcoded release codename that does not match the
+element it is paired with, a variable exported before the value it
+depends on is assigned, and a `sudo` call that assumes an
+environment variable survives into it.
 
 Note also that the default branch here is `develop`, not `main`, so
 read every diff range against `origin/develop`.

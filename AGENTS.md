@@ -6,8 +6,10 @@ by the fleet's automated reviewer, from `ci.yml` and
 the conductor dispatching `image-build.yml`.
 
 Run `pre-commit run --all-files` and `tools/run-tests.sh` before
-committing. `ci.yml` runs both on every pull request, so a skipped
-local run only moves the failure later.
+committing: `ci.yml` runs both on every pull request regardless.
+
+Before pushing a branch, work through [PUSH-AUDIT.md](PUSH-AUDIT.md);
+a plan's push-audit phase runs it over its whole accumulated diff.
 
 ## Where to look
 

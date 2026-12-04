@@ -188,6 +188,19 @@ which is what locates it in the tip; the checks that read files
 whole do print real line numbers, and those are the ones
 quotable as `build.sh:241`.
 
+Any check that prints a diff line can print a private name with
+it, and the audit record ends up in a pull request on a public
+repository. A long added line (check 15), a changed publish path
+(check 18), a `set -x` region (check 11), a new suppression (check
+16) and a `sudo` invocation (check 8) are all plausible carriers.
+Check 12's discipline -- a path and a count leave the machine,
+never the matching line -- is the floor for every check here and
+not a property of that one, so the recorded output of any of them
+is read before it goes anywhere public. Only check 12 can put that
+reduction in the command rather than in this instruction, because
+only check 12 knows which of the lines it printed are the private
+ones.
+
 One per-host setup step, once, before the first audit: check 12
 reads the deployment's own hostnames from
 `~/.sf-audit-private-names`, one extended regex per line. That
@@ -205,6 +218,14 @@ exit non-zero when they report a finding, including inside their
 own controls, where the finding is the point. That is the first
 thing to deal with when the recorded future work extracts these
 commands into a script.
+
+The awk programs in checks 6 and 7 are single-quoted, so nothing
+inside them -- their own comments included -- may contain an
+apostrophe. An odd one ends the quoted string and the block fails
+to parse, which is loud; a pair of them hands the span between to
+the shell, which is not, and a `$` or a backtick in there would
+then expand before awk ever saw it. Editing a comment in one of
+those programs is the way that happens.
 
 They assume a GNU userland as well as bash -- GNU `grep`, `awk`,
 `coreutils` and `git`. Most of that would fail loudly on a BSD or
@@ -662,8 +683,12 @@ check6() {
     fi
     # local, because wave 1 is run as a sequence of pasted blocks in
     # one interactive shell: a bare floor= here writes to the
-    # auditor's own namespace, and this is the only shell assignment
-    # in wave 1 that does so from inside a function.
+    # auditor's own namespace. check7's loop variable is declared for
+    # the same reason, and those two are every assignment wave 1
+    # makes from inside a function body that could reach the
+    # auditor's shell -- audit_private_hits assigns n inside a while
+    # loop on the right of a pipe, which bash runs in a subshell, so
+    # it cannot, and audit_gitleaks assigns nothing.
     local floor="$1"
     shift
     awk -v floor="${floor}" '
@@ -905,7 +930,9 @@ is how a real one gets past later.
 check7() {
     # A non-numeric floor means one was left off the call, and the
     # awk would then read stdin and hang rather than report anything
-    # at all.
+    # at all. The loop variable is local for check 6's reason: a bare
+    # a= here would outlive the pasted block in the auditor's shell.
+    local a
     for a in "$1" "$2"; do
         case "${a}" in '' | *[!0-9]*)
             echo "check7: the first two arguments are floors, both numbers" >&2
@@ -950,7 +977,20 @@ check7() {
             while (match(s, /(^|[ \t;&|(!])[A-Za-z_][A-Za-z0-9_]*=/)) {
                 n = substr(s, RSTART, RLENGTH - 1)
                 sub(/^[ \t;&|(!]/, "", n)
-                if (!((scope, n) in asgn)) { asgn[scope, n] = FNR; nasgn[scope]++ }
+                if (!((scope, n) in asgn)) {
+                    asgn[scope, n] = FNR
+                    nasgn[scope]++
+                    # Recorded in the order the file showed them, for
+                    # the reason check 6 records its own: a bare
+                    # for (k in asgn) walks the gawk hash order, so a
+                    # file with two or more findings reports them in a
+                    # different order on each host and each run, and
+                    # the expected output of a control could not then
+                    # be compared strictly. Both controls below plant
+                    # a single finding, so nothing here would have
+                    # noticed.
+                    aorder[++na] = scope SUBSEP n
+                }
                 if ((n in owner) && owner[n] != scope) nscope[n] = 2
                 else if (!(n in nscope)) nscope[n] = 1
                 owner[n] = scope
@@ -968,8 +1008,16 @@ check7() {
         # Matched loosely on purpose, and below the heredoc and comment
         # skips so that neither can inflate it: this is the independent
         # half of the opener cross-check in END, independent in the
-        # pattern rather than in what it reads.
-        /\(\)[ \t]*\{/ { loose++ }
+        # pattern rather than in what it reads. The two differ in
+        # anchoring and in requiring a name, not in paren spacing: the
+        # strict pattern accepts `foo ( ) {`, so a loose pattern
+        # wanting the parens adjacent would count a correctly scoped
+        # function at zero and fail the cross-check with a message
+        # saying the scoping had drifted when it had not. Nothing in
+        # the tree is written that way today, and the direction is the
+        # loud one, but it would send the next auditor to debug the
+        # wrong thing.
+        /\([ \t]*\)[ \t]*\{/ { loose++ }
         match($0, /^(function[ \t]+)?[A-Za-z_][A-Za-z0-9_]*[ \t]*\([ \t]*\)[ \t]*\{/) {
             if (fn != "") {
                 printf "%s: function %s() opened at line %d is still open at line %d\n", \
@@ -1025,8 +1073,8 @@ check7() {
                     F, in_doc, term
                 bad = 1
             }
-            for (k in asgn) {
-                split(k, p, SUBSEP)
+            for (i = 1; i <= na; i++) {
+                split(aorder[i], p, SUBSEP)
                 if (!((p[1], p[2]) in ref)) continue
                 if (ref[p[1], p[2]] >= asgn[p[1], p[2]]) continue
                 # At the top level the order is the order. Inside a
@@ -1904,7 +1952,13 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # mechanical-sweep sentence. The suppression grep: check 5's
 # heading and the awk pattern under it, this check's second grep,
 # and 2c's `audit-ok` block. A fifth line from this file in either,
-# or any line from another file, is the finding. The pathspec is
+# or any line from another file, is the finding. That fourth line
+# of the suppression baseline sits inside the
+# `plan-phase-references` block, which 6b copies byte for byte and
+# may not edit, so a fleet bump that rewords its `audit-ok`
+# sentence moves this baseline through a path nobody in this
+# repository controls: re-derive it from the canonical block rather
+# than reporting it. The pathspec is
 # written out in both commands rather than held in a variable,
 # because each check here is run and read on its own.
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
@@ -1941,8 +1995,12 @@ is the repository being audited and equals `PWD`, the range totals
 recorded there are non-zero and match the range being audited,
 `pre-commit` is clean, checks 2, 6 and 7 report a census at or
 above their floors -- ten suite markers, 34 dispatch blocks, and 15
-assignments with 11 references today, which is what the floors of
-10, 30 and 20 are set under. Check 2's census prints two figures
+assignments with 11 references at the top level plus 133 across
+eight function scopes today, which is what the floors of 10, 30, 20
+and 120 are set under. Check 7 carries two of those four and fails
+below either one on its own, because a single floor on their sum
+could be met by the function bodies while the top level read
+nothing. Check 2's census prints two figures
 and the floor of ten is checked against the first, the marker
 count: the second is how many of those markers reached a verdict
 line, and a marker that did not is named on its own line and fails

@@ -3050,6 +3050,183 @@ lines, up from 2,792 -- 49 lines, almost all of them the reasoning
 for the three changed checks. The statement of reason needed no edit,
 because the eleventh round took the figures out of it.
 
+**Fourteenth review round: 3 fix, 1 document, 4 consider, 4 none**
+(from 1 fix, 7 consider, 2 none). All four `fix` and `document` items
+were taken, and two of the four `consider` items. **Every one of the
+three `fix` items was a defect in code an earlier round added**, which
+is the signal the round was read for as much as the items themselves;
+see the stop decision at the end.
+
+* **The exit condition named three floors while check 7 shipped two**
+  (item 1, `fix`). The twelfth round split check 7's floor in two --
+  20 for the top level, 120 for the function bodies -- precisely
+  because a single floor on their sum could be met by the function
+  bodies while the top level read nothing. It did not update the exit
+  condition, which still named the floors of 10, 30 and 20 and the
+  census of 15 assignments with 11 references they are set under. The
+  function-body floor and its census of 133 across eight scopes
+  appeared nowhere in the gate, so an auditor reading the exit
+  condition literally -- which this file insists is the right way to
+  read it -- would check one of check 7's two floors and pass wave 1.
+  A gate whose stated baseline does not match what the command
+  enforces is the defect class the file keeps catching in its own
+  commands, and this time it was in the gate itself. The clause now
+  names all four floors and both censuses, and says check 7 fails
+  below either of its two on its own, with the reason the split
+  exists.
+
+* **Check 7 printed its findings in gawk hash order** (item 2,
+  `fix`). The `END` block walked `for (k in asgn)`, whose order gawk
+  leaves unspecified. The fifth round removed exactly this from check
+  6 on the recorded grounds that a non-deterministic order makes a
+  control's expected output non-comparable and cries wolf every time
+  an auditor compares strictly -- and check 7 was written with the
+  defect still in it. It does not bite on the shipped controls
+  because each plants a single finding, which is also why no control
+  could have caught it. The keys are now recorded in an `aorder`
+  array at first assignment, as check 6 records its own, and walked
+  in that order. Verified against a planted file with four
+  late-assignment findings: the ordered walk prints them in file
+  order (`zulu`, `yankee`, `xray`, `whisky`) and the hash walk prints
+  `yankee`, `whisky`, `xray`, `zulu` on this host.
+
+* **check7 leaked its loop variable, falsifying check 6's comment**
+  (item 4, `fix`). Check 6's `local floor` carries the comment that a
+  bare assignment inside a function writes to the auditor's namespace
+  "and this is the only shell assignment in wave 1 that does so from
+  inside a function". The floor guard in check7 is
+  `for a in "$1" "$2"`, which assigns `a` inside a function with no
+  `local` and leaves it set in the interactive shell wave 1 is pasted
+  into -- measured at `a=0` after a call. Trivial in effect, and the
+  claim is the stated reason the `local` is there. check7 now
+  declares `local a`, and check 6's comment says what is true and
+  re-derivable: those two are every assignment wave 1 makes from
+  inside a function body that could reach the auditor's shell, and
+  `audit_private_hits` assigns `n` inside a `while` on the right of a
+  pipe, which bash runs in a subshell, so it cannot.
+
+* **The redaction rule was scoped to check 12 while seven other
+  checks print diff lines verbatim** (item 3, `document`). Check 12
+  argues that only a path and a count may leave the auditor's
+  machine, because the audit record ends up in a pull request on a
+  public repository, and puts the reduction in the command because
+  this file does not ask an auditor to remember to redact a paste.
+  But checks 5, 8, 11, 15, 16 and 18 and 2a's grep all print matched
+  or added diff lines, and a private hostname or a deployment path on
+  such a line reaches the same public record through any of them. The
+  rule was right and its scope was narrower than the risk. The
+  wave-1 preamble now says so beside the diff-grep line-number
+  paragraph: check 12's discipline is the floor for every check here,
+  the recorded output of any of them is read before it goes anywhere
+  public, and only check 12 can put the reduction in the command
+  because only check 12 knows which of the lines it printed are the
+  private ones.
+
+* **Check 7's loose/strict cross-check could fire on a correct
+  function** (item 5, `consider`, taken as a one-line pattern
+  change). The strict opener pattern accepts whitespace between the
+  parens; the loose one required them adjacent. So `foo ( ) {` is
+  scoped correctly and yet makes `loose` zero against one scope, a
+  hard `EXTRACTION FAILED` whose message says the scoping drifted
+  when it had not. `build.sh` is clean today at 8 against 8, and the
+  direction is the loud one, but a check that fires on a correct file
+  is the kind an auditor learns to wave through -- which is this
+  file's own argument. The two patterns now differ in anchoring and
+  in requiring a name rather than in paren spacing, which is the
+  independence the cross-check wants, and the relaxation was checked
+  not to blind it: an indented ` indented () {` still reports.
+
+* **Check 16's baseline named a line inside a verbatim shared block**
+  (item 6, `consider`, taken as one sentence). The fourth line of the
+  suppression grep's four-line baseline is 2c's `audit-ok` block,
+  which 6b copies byte for byte and may not edit, so a fleet bump
+  rewording that sentence moves this repository's baseline through a
+  path nobody here controls. The baseline paragraph now says to
+  re-derive it from the canonical block rather than report it.
+
+* **Declined: the file's size argument should recite its own growth**
+  (item 7, `consider`). The suggestion is either to land the
+  `tools/test-push-audit.sh` extraction before Phase 7 -- which is
+  recorded future work and a `tools/` change this phase does not make
+  -- or to have the statement of reason say it was first argued at
+  ~1,500 lines and the file has since roughly doubled. The second is
+  declined on the file's own rule: the eleventh round took the
+  figures out of that statement because they rot on the next edit,
+  and a line reciting a past line count rots the same way. The seam
+  is named and the extraction is scheduled, which is what the block
+  asks for.
+
+* **Declined here: preserve the 230-case planted-input harness**
+  (item 8, `consider`). The point is right and is not this PR's to
+  take: the harness lives outside the tree and landing it is a
+  `tools/` change with its own pull request. It stays recorded under
+  Future work, which this round extended with the eight mutations and
+  the three new properties they pin.
+
+**This round's changes were verified by mutation, eight of them,
+every one killed.** The hash-order walk restored, with a forced gawk
+traversal as the second attempt; `local a` dropped, which leaks
+`a=0`; the adjacent-paren loose pattern restored, which reports
+`EXTRACTION FAILED: 0 line(s) look like a function opener but 1
+scope(s) were entered` against a correct `foo ( ) {`; the relaxed
+pattern still catching an opener the strict one cannot see; each of
+check 7's two floors against an impossible value, and both at once,
+which produce two independent failure lines rather than one masking
+the other; and the census the exit condition now quotes read back off
+the tree. The mutation script extracts `check7()` by its own
+boundaries rather than by line number, and mutates a copy outside the
+tree, so nothing it does can leave the working tree changed.
+
+**A constraint the round found, and the reason it is recorded rather
+than just fixed.** The first version of the ordering comment put an
+apostrophe inside check 7's awk program, which is single-quoted in
+the shell: the block stopped parsing, which is loud, and it was found
+by running the extracted block rather than by reading it. A pair of
+apostrophes would not be loud -- it hands the span between them to
+the shell, where a `$` or a backtick would expand before awk ever saw
+the program. That is this file's own failure class reached through its
+comments, so the wave-1 preamble now states the rule, and editing a
+comment in one of those two programs is named as the way it happens.
+
+All ten fenced blocks parse under `bash -n`. Check 6 reports its 34
+dispatch blocks with the clean verdict and its control the documented
+UNPAIRED / MULTIPLE / UNVERSIONED, census of five and two MISMATCH
+lines; check 7 reports `build.sh` clean with its nine census lines --
+15 top-level assignments and 11 references, 133 across 8 function
+scopes, unchanged -- and both controls their single planted finding
+and nothing else. Check 16 still reports exactly four and four
+baseline lines from this file and nothing from any other, which the
+round's own additions were written to keep: the `audit-ok` mention
+added to check 16's paragraph carries no colon, and the `sudo` and
+`set -x` mentions added to the preamble are inside backticks and
+outside those checks' pathspecs. Check 15 reports nothing, and the
+file's ten over-120-column lines are the same ten it had before.
+
+`pre-commit run --all-files` passes all eight hooks and rewrites
+nothing, and the suites are green at 190 checks across 10 suites. The
+fleet's `push-audit` criterion reports `pass` against the branch and
+is not a no-op on it, mutated both ways again: removing the
+`AGENTS.md` reference and downgrading the embedded `source-file-size`
+block to v1 each make it fail, naming the right thing. Every hunk of
+this round is above line 2000 and the first shared block begins at
+2180, so none of it reached a block. The runbook is 2,899 lines, up
+from 2,841.
+
+**The review loop stops here.** Fourteen rounds have produced 49
+`fix`-level defects, and the per-round count has been flat at three
+to four for the last four rounds rather than falling. More to the
+point, all three of this round's `fix` items were defects in code an
+earlier round added -- the twelfth round's floor split, the fifth
+round's ordering fix applied to check 6 and not to check 7, and a
+comment an earlier round wrote claiming a uniqueness it did not have
+-- while the diff has grown from 1,282 lines to 2,899. That is the
+generator-loop signature: the reviewer reviews whatever is in the
+diff, including the code the last round told it to add. The remaining
+items are `consider`, both declined ones are recorded above with
+where they go, and the thing that would actually change the defect
+rate is the `tools/test-push-audit.sh` harness, which is its own pull
+request. No re-review was requested.
+
 ### Phase 7. Push audit
 
 Status: Not started
@@ -3231,10 +3408,10 @@ into it.
 * **A regression test for `PUSH-AUDIT.md`'s wave-1 commands.** They
   are fenced Markdown, so pre-commit, shellcheck and
   `tools/run-tests.sh` never run them. Phase 6's R3 mitigation is a
-  manual run, and across thirteen review rounds that control has
-  found **forty-six** `fix`-level defects in the wave-1 commands --
-  6, 4, 3, 1, 5, 3, 1, 3, 3, 3, 6, 4 and 4, counting both the ones a
-  review reported and the ones a round found by sweeping the class
+  manual run, and across fourteen review rounds that control has
+  found **forty-nine** `fix`-level defects in the wave-1 commands --
+  6, 4, 3, 1, 5, 3, 1, 3, 3, 3, 6, 4, 4 and 3, counting both the ones
+  a review reported and the ones a round found by sweeping the class
   behind a report --
   almost every one a check reporting clean on input it should have
   flagged, which is the single failure class the runbook is organised
@@ -3308,6 +3485,17 @@ into it.
   nineteenth fenced block and filed it instead, because a mode
   assertion in a `tools/` suite runs in CI on every pull request
   rather than once before a push.
+
+  The fourteenth round added eight mutations against check 7, and
+  with them the first multi-finding fixture wave 1 has had: four
+  late-assignment findings in one file, which is the only input that
+  can tell a file-order walk from a hash-order one. Both shipped
+  controls plant a single finding, so neither could. Three of the
+  eight are new properties for the harness to keep -- the finding
+  order, the two floors failing independently, and a function written
+  `foo ( ) {` not failing the opener cross-check -- and the last of
+  those needs a fixture no real tree supplies. The round also found
+  the constraint that the extractor itself has to respect, below.
 
 ### Bugs fixed during this work
 

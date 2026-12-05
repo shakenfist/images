@@ -3651,6 +3651,46 @@ with its remote removed, `git rev-parse --is-shallow-repository` true and
 `origin/develop` absent -- which is the arrangement D4 exists for and the
 one that would otherwise hide an empty range.
 
+**7c had no failing cases, and fixed two baselines this phase's own
+change invalidated instead.** 7b left nothing failing, so the step's
+planned input was empty. The review found a defect class nobody was
+looking for: adding an eleventh `tools/test-*.sh` suite made check 2's
+floor of ten slack by one. With eleven suites, deleting one leaves ten
+markers and clears the floor -- the exact condition the floor exists to
+catch, and a check reporting clean on input it should flag, which is the
+failure class this phase is about. Raised to eleven, with every place
+the runbook states or depends on the figure moved with it, and
+demonstrated in a throwaway clone: with one suite deleted the shipped
+floor reports `EXTRACTION FAILED: 10 suite marker(s) against a floor of
+11` and a verdict exit of 1, where the floor of ten printed the same
+census and exited 0. `tools/test-push-audit.sh` now also asserts the
+floor against the number of committed suites, so the next suite added
+moves the floor in the same commit or the suite goes red; proved by
+adding a twelfth suite in a clone, which fails the case.
+
+**The second figure in check 2 is the same kind of baseline and is left
+to Phase 8.** The total number of checks the suites report -- 190 before
+this phase, 256 after -- is stated in check 2's comment and again in the
+exit condition, and nothing derives or guards it: any pull request that
+adds a test case to any suite moves it, and 7c had to correct it twice
+inside one step, because its own added assertion changed it. Check 2
+hedges the figure already ("or an explained fall") and the clauses the
+exit condition really rests on are the floor and the 0-passed rule, so
+whether the runbook should state a total at all is a question about what
+the check asks rather than whether it delivers it. Recorded here as a
+finding for Phase 8 under D7 rather than redesigned in 7c. Note for 7d:
+adding a case moves the figure again, and the places to change are check
+2's comment and the exit condition.
+
+**The new suite is past check 14's 800-line threshold and stays whole.**
+It is the only file this branch touches that check 14 reports. The
+statement of reason is in the file's own header, following the precedent
+`PUSH-AUDIT.md` sets for being past 1,500: what the length consists of,
+the seam a split would follow, why that seam is not taken -- the split
+that would follow it either creates a twelfth suite the runner globs or
+the first shared library under `tools/` -- and what may not be cut to
+shorten it.
+
 ### Phase 8. Push audit
 
 Status: Not started

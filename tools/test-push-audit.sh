@@ -77,6 +77,42 @@
 #                                    the hand-run round, which as a
 #                                    file is not YAML at all
 #
+# This file is past the 800 lines at which PUSH-AUDIT.md's embedded
+# source-file-size block asks whether a file should be split, and check
+# 14 of that runbook reports it on any branch that touches it. The
+# figure is not restated here, for the reason the runbook gives for not
+# restating its own: a file that measures itself carries one baseline
+# nothing updates. What follows is the statement of reason the block
+# asks for.
+#
+# The length is two halves of about the same size. The first is the
+# machinery: extracting the runbook's fences and numbered checks,
+# building the fixture repository and refusing to commit anywhere else,
+# the literal-edit engine behind mutations.txt and substitutions.txt,
+# and the assertion helpers. The second is the cases, in blocks by
+# check number. About a third of all the lines are comments, and they
+# are the part that cannot be cut: each one records how an earlier
+# hand-run round fooled itself, and whether a case proves anything or
+# merely prints is not visible from the code that asserts it.
+#
+# The seam a split would follow is between those two halves, and it is
+# not taken, for three reasons. tools/run-tests.sh globs tools/test-*.sh,
+# so a second file under that name becomes another suite: one holding
+# only helpers prints no count line, which check 2 then reports as a
+# suite that went unread, and one holding only cases moves check 2's
+# floor. A name outside the glob avoids both but is not a suite, cannot
+# be run on its own, and would be the first shared library under
+# tools/, where every suite is self-contained. And the halves are
+# read together: this suite's whole claim is that no case passes for
+# nothing, which is a property of the assertion helper a case calls, so
+# moving the helpers away makes the one review this file exists to
+# support the harder one.
+#
+# That holds while the file stays in the band where length is a
+# question rather than a defect. Past roughly 1,500 lines the block
+# wants a reason to grow rather than a reason to stay, and the answer
+# then is the split above, to a name run-tests.sh does not glob.
+#
 # Runs anywhere, needs no network, no audit range and no root:
 #
 #   tools/test-push-audit.sh
@@ -720,12 +756,53 @@ run_check_probed() {
 # exists to catch.
 CASE2="$(new_fixture check2)"
 RANGE2="${FIXTURE_ORIGIN}..HEAD"
-substitute "$(check_text 2)" "${WORK}/check2.sh" c2-log-from-fixture
+substitute "$(check_text 2)" "${WORK}/check2-log.sh" c2-log-from-fixture
+
+# The floor is then read back to the number of suites those logs were
+# captured under. The logs are frozen -- only this suite edits them --
+# so the alternative is a case that goes red whenever a suite is added
+# to this repository, which is a baseline rotting rather than a check
+# failing. What the cases below test is the floor's machinery: that a
+# run which lost suites is reported against the floor and a run that
+# did not is not. The floor's own value is the live suite count, and it
+# is asserted against that directly, below.
+substitute "${WORK}/check2-log.sh" "${WORK}/check2.sh" c2-floor-of-the-logs
 
 # The total belongs to the captured log, not to this repository's
 # suites, so asserting it is not a baseline on anything that moves:
 # only this suite edits these files.
 C2_TOTAL='10 suite marker(s), 10 with a verdict: 190 passed, 0 failed'
+
+# The floor the runbook ships against the number of suites there are
+# to count. Nothing else compares them: the cases run at the floor
+# their captured logs were taken under, and the runbook states the
+# figure in prose a reader has to believe. A floor below the count is
+# slack in the one direction the floor exists to close -- delete a
+# suite, and what remains still clears it, so the check reports clean
+# on exactly the input it is there to flag. A floor above the count
+# fails every audit instead. So adding or deleting a tools/test-*.sh
+# suite moves the floor in the same commit, and this is what says so
+# when it does not. Read from the committed tree rather than the
+# working one, because the suites run-tests.sh globs are the ones that
+# ship.
+c2_floor="$(awk '
+    match($0, /^awk -v floor=[0-9]+ /) {
+        n++
+        sub(/^awk -v floor=/, ""); sub(/ .*/, "")
+        f = $0
+    }
+    END { if (n == 1) print f }
+' "$(check_text 2)")"
+[ -n "${c2_floor}" ] || \
+    die "check 2 has no single 'awk -v floor=N' line at column zero." \
+        "The floor is what notices a deleted suite, so a case that cannot" \
+        "find it is not testing the floor at all."
+mapfile -t c2_suites < <(fixture_git "${FIXTURE_BASE}" ls-files -- 'tools/test-*.sh')
+if [ "${c2_floor}" -eq "${#c2_suites[@]}" ]; then
+    ok "check 2's floor of ${c2_floor} is the ${#c2_suites[@]} suites there are to count"
+else
+    fail "check 2's floor is ${c2_floor} against ${#c2_suites[@]} committed tools/test-*.sh suites"
+fi
 
 run_check2() {
     # $1 fixture log name, $2 output file

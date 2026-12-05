@@ -354,13 +354,13 @@ pre-commit run --all-files
 
 # 2. The unit suites, with their counts on screen. pre-commit
 # does not run them -- ci.yml runs them as a separate job -- so a
-# clean pre-commit says nothing about them. Ten suites and 190
-# checks pass today. Read the counts rather than the exit status:
-# every suite extracts the region of build.sh or of the element
-# it tests out of the shipped file at run time, so that it tests
-# what actually ships, and a suite whose extraction stops
-# matching tests nothing. A count that falls without a suite
-# being deleted is that.
+# clean pre-commit says nothing about them. Eleven suites and
+# 256 checks pass today. Read the counts rather than the exit
+# status: every suite extracts the region of build.sh, of the
+# element or of this file that it tests out of the shipped file at
+# run time, so that it tests what actually ships, and a suite
+# whose extraction stops matching tests nothing. A count that
+# falls without a suite being deleted is that.
 #
 # The runner prints each suite's count and no total, so the awk
 # sums them -- keyed on the runner's own "=== <name>" marker and
@@ -374,11 +374,11 @@ pre-commit run --all-files
 # is that suite's verdict, an earlier one is named rather than
 # summed, and a suite that printed no count at all -- a crash
 # before its verdict line -- is named instead of quietly leaving
-# the total nineteen lower. 0 passed is named too, being the
-# invariant the exit condition actually rests on, and the floor of
-# ten suites is the figure it states: a marker that stops matching
-# is then loud, rather than reporting a clean total over nothing
-# attributed to anything.
+# the total a suite's worth lower. 0 passed is named too, being
+# the invariant the exit condition actually rests on, and the
+# floor of eleven suites is the figure it states: a marker that
+# stops matching is then loud, rather than reporting a clean
+# total over nothing attributed to anything.
 #
 # The marker pattern is the whole of what run-tests.sh emits, not
 # its "=== " prefix: the runner globs test-*.sh and echoes the
@@ -412,7 +412,7 @@ pre-commit run --all-files
 run_tests_log="$(mktemp)"
 tools/run-tests.sh | tee "${run_tests_log:?mktemp failed}"
 echo "run-tests.sh exit: ${PIPESTATUS[0]}"
-awk -v floor=10 '
+awk -v floor=11 '
     function flush() {
         if (name == "") return
         markers++
@@ -1994,19 +1994,19 @@ Exit condition: wave 1 passes when the root recorded in the setup
 is the repository being audited and equals `PWD`, the range totals
 recorded there are non-zero and match the range being audited,
 `pre-commit` is clean, checks 2, 6 and 7 report a census at or
-above their floors -- ten suite markers, 34 dispatch blocks, and 15
-assignments with 11 references at the top level plus 133 across
-eight function scopes today, which is what the floors of 10, 30, 20
+above their floors -- eleven suite markers, 34 dispatch blocks, and
+15 assignments with 11 references at the top level plus 133 across
+eight function scopes today, which is what the floors of 11, 30, 20
 and 120 are set under. Check 7 carries two of those four and fails
 below either one on its own, because a single floor on their sum
 could be met by the function bodies while the top level read
 nothing. Check 2's census prints two figures
-and the floor of ten is checked against the first, the marker
+and the floor of eleven is checked against the first, the marker
 count: the second is how many of those markers reached a verdict
 line, and a marker that did not is named on its own line and fails
 the check through the verdict exit rather than through the floor.
 `tools/run-tests.sh` reports an
-exit of 0 and check 2 a verdict exit of 0, with a total of 190 or
+exit of 0 and check 2 a verdict exit of 0, with a total of 256 or
 an explained fall, check 13 reports a non-shallow
 repository, checks 3, 4, 6, 7, 8, 9, 10, 11 and 14 report what
 they report today, the controls in checks 6, 7 and 13 report the
@@ -2025,7 +2025,7 @@ three inventories and its nine sudo lines, and of check 11's
 six-line `set -x` baseline, as of the six that were named here
 before.
 
-The suite condition is two things because 190 moves. A total that
+The suite condition is two things because 256 moves. A total that
 falls without a suite being deleted means an extraction stopped
 matching, which is the defect worth gating on, and that is what
 "or an explained fall" covers -- but the invariant underneath it
@@ -2321,12 +2321,12 @@ state is measured over it. `<RANGE>` is a placeholder: if it is
 still here, this brief was handed over unsubstituted, and the
 answer is to say so and stop rather than to pick a range.
 
-Review the diff for test coverage. The suites are
-`tools/test-*.sh`, ten of them, driven by `tools/run-tests.sh`;
-all are plain bash, need only bash, git and python3, build their
-fixtures under a temporary directory, and run as a CI job of
-their own. Each extracts the region of `build.sh`, or the element
-file, that it tests out of the shipped file at run time rather
+Review the diff for test coverage. The suites are the eleven
+`tools/test-*.sh`, driven by `tools/run-tests.sh`; all are plain
+bash, need only bash, git and python3, build their fixtures under
+a temporary directory, and run as a CI job of their own. Each
+extracts the region of `build.sh`, the element file or this
+runbook that it tests out of the shipped file at run time rather
 than carrying a copy, so that it tests what actually ships.
 
 **Start from the lesson this repository paid for.** A shellcheck

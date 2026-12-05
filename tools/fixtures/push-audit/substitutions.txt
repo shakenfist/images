@@ -20,8 +20,17 @@
 #   name<TAB>the text to find<TAB>the text to put in its place
 
 # check 2: read a planted log instead of running the suites, which
-# would run this suite inside itself.
+# would run this suite inside itself, and set the floor back to the
+# number of suites that log was captured under. The second one is why
+# the captured logs are not a baseline: they are frozen, the floor the
+# runbook ships is this repository's live suite count, and a case run
+# at the shipped floor would go red the next time a suite is added
+# rather than the next time the awk stops attributing a count. The
+# shipped floor is asserted against the suite count on its own. If
+# this record stops matching, the floor moved and this record's own
+# floor= is what follows it.
 c2-log-from-fixture	tools/run-tests.sh	cat "${AUDIT_FIXTURE_LOG}"
+c2-floor-of-the-logs	awk -v floor=11 '	awk -v floor=10 '
 
 # check 7: the two floors, made impossible one at a time and then
 # together, which must report twice rather than once.

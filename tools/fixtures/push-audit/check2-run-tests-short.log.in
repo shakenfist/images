@@ -1,0 +1,87 @@
+=== test-build-arguments.sh
+PASS: the image list is taken
+PASS: several images quoted together
+PASS: a mistyped flag is refused
+PASS: a mistyped flag alone is not an image list
+PASS: a flag after the image list is refused
+PASS: several unquoted images are refused
+PASS: a publish with no target is refused
+PASS: --no-push with no target passes the check
+PASS: a publish with a target passes
+PASS: a target without a trailing slash gets one
+PASS: a bare host: is left alone
+PASS: a --no-push run keeps a target it was given
+PASS: --list-images needs no target
+PASS: the whole script refuses before it starts building
+PASS: the default list is printed
+
+15 passed, 0 failed
+=== test-build-dispatch.sh
+  ok    every guard label built its own output directory (34)
+  ok    ubuntu:16.04
+  ok    ubuntu:18.04
+  ok    ubuntu:20.04
+  ok    ubuntu:22.04
+  ok    ubuntu:24.04
+  ok    debian:8
+  ok    debian:9
+  ok    debian:10
+  ok    debian:11
+  ok    debian:12
+  ok    debian:13
+  ok    centos:7
+  ok    centos:8-stream
+  ok    centos:9-stream
+  ok    fedora:34
+  ok    fedora:38
+  ok    fedora:39
+  ok    fedora:40
+  ok    fedora:41
+  ok    fedora:42
+  ok    fedora:43
+  ok    fedora:44
+  ok    rocky:8
+  ok    rocky:9
+  ok    rocky:10
+  ok    debian-docker:11
+  ok    debian-docker:12
+  ok    debian-docker:13
+  ok    debian-gnome:11
+  ok    debian-gnome:12
+  ok    debian-gnome:13
+  ok    debian-xfce:11
+  ok    debian-xfce:12
+  ok    debian-xfce:13
+
+35 passed, 0 failed.
+=== test-build-failure-issue.sh
+PASS: file creates when none open
+PASS: file labels the issue per image
+PASS: file forces the per-image label create
+PASS: the label create names the image
+PASS: file comments when one is open
+PASS: file does not open a second issue
+PASS: resolve closes the open issue
+PASS: resolve with nothing open does nothing
+PASS: file wants an image and a run URL
+PASS: reconcile exits 0
+PASS: reconcile files the failed image
+PASS: reconcile files the cancelled image
+PASS: reconcile files the null-conclusion image
+PASS: reconcile files the image with no job
+PASS: reconcile closes the succeeded image
+PASS: reconcile does not file the succeeded image
+PASS: an empty image list reconciles nothing
+PASS: an unparseable image list reconciles nothing
+PASS: an unparseable jobs file fails loudly
+PASS: a jobs file that is not an object fails loudly
+PASS: a missing jobs file is an error
+PASS: reconcile wants three arguments
+PASS: a gh failure makes reconcile exit non-zero
+PASS: the image after a gh failure is still processed
+PASS: a full jobs page fails loudly
+PASS: an inflated total_count does not misfire
+PASS: a failed issue list makes reconcile exit non-zero
+PASS: a failed issue list files no duplicate
+
+28 passed, 0 failed

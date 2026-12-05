@@ -1,0 +1,8 @@
+# An opener the strict pattern cannot see, because the line is
+# indented. The relaxed cross-check is what notices that a scope was
+# entered for a line nothing recognised as an opener, and saying so is
+# the point: a scope the walk cannot attribute is a region it is not
+# reading.
+ indented () {
+    echo hi
+}

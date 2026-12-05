@@ -44,7 +44,8 @@ jobs:
 
   # The shell suites in tools/ guard argument parsing, release
   # verification and the run summary. They take seconds and need only
-  # bash, git and python3, so a static runner will do.
+  # bash, git and a python3 that can import yaml, so a static runner
+  # will do.
   unit-tests:
     name: Unit tests
     runs-on: [self-hosted, static]

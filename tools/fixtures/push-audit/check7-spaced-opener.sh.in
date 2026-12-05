@@ -1,0 +1,15 @@
+# A function opener written with a space between its name and its
+# parentheses, and another with a space inside them. Both are function
+# scope to bash, both are correctly scoped here, and neither is a
+# finding: the only thing this file must produce is a census.
+spaced ( ) {
+    local inner
+    inner="x"
+    echo "${inner}"
+}
+
+gapped () {
+    local other
+    other="y"
+    echo "${other}"
+}

@@ -159,7 +159,6 @@ PASS: cleanup that cannot remove the credentials fails
 16 passed, 0 failed
 === test-publish.sh
 === group: credentials
-3 passed, 0 failed.
 PASS: one publish lands the image, its log and latest.qcow2
 PASS: latest.qcow2 is sent after the image, in its own rsync
 PASS: a failed image rsync sends no latest.qcow2
@@ -193,3 +192,40 @@ PASS: --no-push is recorded
 PASS: no Loki configured
 
 11 passed, 0 failed
+=== test-verify-release.sh
+Images we actually publish, all of which must pass:
+  ok    debian:12 built from bookworm
+  ok    ubuntu:22.04 built from jammy
+  ok    rocky:9 reporting a minor version
+  ok    centos:9-stream, suffix stripped
+
+The defect this element exists for:
+  ok    debian-docker:12 that is Debian 11
+
+Everything else that must fail rather than pass quietly:
+  ok    DIB built a different release
+  ok    no VERSION_ID to check against
+  ok    nothing said what to expect
+  ok    a major version must not match 10
+
+Every label in the default list derives a version:
+  ok    ubuntu:22.04           -> 22.04
+  ok    ubuntu:24.04           -> 24.04
+  ok    centos:9-stream        -> 9
+  ok    debian:12              -> 12
+  ok    debian-docker:12       -> 12
+  ok    debian-gnome:12        -> 12
+  ok    debian-xfce:12         -> 12
+  ok    debian:13              -> 13
+  ok    debian-docker:13       -> 13
+  ok    debian-gnome:13        -> 13
+  ok    debian-xfce:13         -> 13
+  ok    rocky:8                -> 8
+  ok    rocky:9                -> 9
+  ok    rocky:10               -> 10
+
+A label carrying no version is rejected rather than guessed at:
+  ok    debian                 -> <rejected>
+
+24 passed, 0 failed.
+All suites passed.

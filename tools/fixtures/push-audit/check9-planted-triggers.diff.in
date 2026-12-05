@@ -1,0 +1,12 @@
++++ b/.github/workflows/ci.yml
++on:
++  workflow_call:
++  push:
++  pull_request_target:
++  workflow_run:
++    workflows: [x]
++  schedule:
++  issue_comment:
++  workflow_dispatch:
++  workflow_callbacks: nope
++    - workflow_call

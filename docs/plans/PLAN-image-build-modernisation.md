@@ -293,7 +293,7 @@ for this repository allows.
 | 3. Failure files an issue | b04af56 (#40) | Complete |
 | 4. Freshness watchdog | acccd2b (#5) | Complete |
 | 5. Repository standards | a75db0b (#20), 4151831 (#42), 77d8e76 (#43) | Complete |
-| 6. A pre-push audit runbook | | In progress |
+| 6. A pre-push audit runbook | a2fdcb6 (#61) | Complete |
 | 7. Push audit | | Not started |
 
 Phases 1 and 4 are deliberately ordered before and independent of
@@ -1057,11 +1057,14 @@ reviewed and committed it.
 
 ### Phase 6. A pre-push audit runbook
 
-Status: In progress
+Status: Complete
 Effort: high. Model: opus for 6a, which writes the runbook; sonnet
 for 6b and 6c, which are mechanical. Review effort: high -- a runbook
 that asks the wrong questions is a check that passes while the defect
 ships, and nothing downstream catches that. Planned 2026-11-28.
+Merged: a2fdcb6 (#61), on 2026-12-04, after fourteen rounds of
+review. The runbook landed at 2,899 lines; `AGENTS.md` and
+`PLAN-TEMPLATE.md`'s local note carry the pointers to it.
 Depends on: Phase 5, landed. Phase 7 runs what this phase writes, so
 it waits on this.
 

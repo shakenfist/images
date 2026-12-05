@@ -113,7 +113,15 @@
 # wants a reason to grow rather than a reason to stay, and the answer
 # then is the split above, to a name run-tests.sh does not glob.
 #
-# Runs anywhere, needs no network, no audit range and no root:
+# Needs no network, no audit range and no root, but not "anywhere":
+# the commands it runs are the runbook's, and PUSH-AUDIT.md's preamble
+# records that they assume a GNU userland, naming a BSD grep reading
+# check 8's back-reference as a literal and so reporting clean as the
+# worst case. A suite that inherits that assumption and does not state
+# it would report those commands broken on a host they were never
+# written for. The preconditions are therefore asserted, not assumed,
+# and each one dies naming what to install -- see "preconditions"
+# below for what and why:
 #
 #   tools/test-push-audit.sh
 
@@ -133,10 +141,11 @@ export TMPDIR="${WORK}"
 
 # Checks 9 and 10 parse YAML through "${PYTHON}", which the runbook's
 # setup builds as a venv with PyYAML in it. Building that venv needs
-# the network, so the system python3 stands in for it here. Where
-# PyYAML is missing the two checks fail with the import error, which is
-# the behaviour to want: a check that cannot run is not a check that
-# found nothing.
+# the network, so the system python3 stands in for it here. The import
+# is asserted below rather than left to fail inside the checks: it is
+# right that a check which cannot run does not read as clean, but
+# roughly twenty cases failing on the same traceback says the
+# environment is wrong in twenty places rather than once.
 export PYTHON="${PYTHON:-python3}"
 
 # How long a single wave-1 command gets. Generous -- the point is that
@@ -166,6 +175,59 @@ die() {
     [ "$#" -eq 0 ] || printf '  %s\n' "$@" >&2
     exit 1
 }
+
+# --- preconditions --------------------------------------------------
+
+# Everything the suite needs from the host, asserted once at the top
+# rather than discovered inside a case. A missing precondition is not
+# a finding about the runbook, so each of these is a die: the whole
+# argument of this file is that a command which could not run must not
+# be read as a command that found nothing, and that applies to the
+# harness as much as to the checks it runs.
+#
+# GNU grep and GNU awk because PUSH-AUDIT.md's preamble says the
+# commands assume a GNU userland and names what goes wrong quietly
+# without one -- a BSD grep reads check 8's ERE back-reference as a
+# literal '2', matches nothing, and reports clean. Two things here
+# depend on gawk in particular: the literal-edit engine below slurps a
+# whole file with RS = "\0", which busybox awk reads as the empty
+# string and so splits into paragraphs, corrupting the file it writes;
+# and mutations.txt's 'hash-order-forced' record injects
+# PROCINFO["sorted_in"], which only gawk honours, so under any other
+# awk that mutant survives and is reported as the case having passed
+# with the check broken. (Debian's mawk 1.3.4 handles RS = "\0" the
+# way gawk does, so mawk is not the implementation that breaks it --
+# but it does not honour PROCINFO either.)
+# Each banner is read into a variable rather than piped into grep: an
+# implementation that does not know --version may say so on stdout and
+# exit non-zero, and one that does not know it at all must not be left
+# reading this suite's stdin, so stdin comes from /dev/null and a
+# non-zero exit is not fatal by itself -- the absence of GNU in the
+# banner is what decides.
+gnu_banner() {
+    # $1 the program to ask
+    local banner
+    banner="$("$1" --version < /dev/null 2>/dev/null || true)"
+    case "${banner}" in *GNU*) return 0 ;; *) return 1 ;; esac
+}
+
+gnu_banner awk || \
+    die "this suite needs GNU awk (gawk)." \
+        "PUSH-AUDIT.md's preamble records that the wave-1 commands assume a" \
+        "GNU userland, and mutations.txt injects PROCINFO, which only gawk" \
+        "honours: under another awk that mutant survives and is reported as" \
+        "the case having passed with the check broken. Install gawk, or put" \
+        "it first on PATH."
+gnu_banner grep || \
+    die "this suite needs GNU grep." \
+        "A BSD grep reads check 8's ERE back-reference as a literal and" \
+        "reports clean, which PUSH-AUDIT.md names as its worst failure class."
+"${PYTHON}" -c 'import yaml' < /dev/null 2>/dev/null || \
+    die "${PYTHON} cannot import yaml, which checks 9 and 10 parse with." \
+        "The runbook builds a venv for this; here the system python3 stands" \
+        "in for it. Install python3-yaml, or point PYTHON at an interpreter" \
+        "that has PyYAML."
+ok 'the host has GNU awk, GNU grep and a python3 that imports yaml'
 
 # --- extract the runbook --------------------------------------------
 
@@ -241,6 +303,51 @@ for n in "${found[@]}"; do
 done
 ok "wave 1's ${#found[@]} checks are numbered 1 to ${#found[@]} in file order"
 
+# Which of the eighteen have cases below, and which deliberately do
+# not. The count assertions above say the extraction found every
+# check; these say what was decided about each one. Without them a
+# nineteenth check is covered by bumping WANT_CHECKS, with no case and
+# no complaint -- which is the shape of the defect this phase found in
+# check 2's own floor, a figure that stayed green while the thing it
+# measured went slack. The lists are what make the boundary derivable
+# rather than remembered, so adding a check forces a line in one of
+# them.
+#
+# The exemptions are not a backlog ordered by how easy each is: the
+# reason each one is here is what a later reader needs, because it is
+# what tells them whether their change has made the reason untrue.
+COVERED=(2 6 7 9 10)
+UNCOVERED=(
+    1   # pre-commit over the whole tree; runs the real hooks
+    3   # the pinned shellcheck; runs the real shellcheck
+    4   # bash -n over the tree; nothing to plant that it would miss
+    5   # a new 'shellcheck disable' with no reason above it
+    8   # the sudo-that-assumes-an-exported-variable shape
+    11  # set -x near tools/publish-credentials.sh
+    12  # a private hostname or IP entering the diff
+    13  # gitleaks, which needs the binary or the container
+    14  # touched files over 800 lines
+    15  # long lines
+    16  # TODO / FIXME / HACK and new suppressions
+    17  # documentation touched alongside code
+    18  # the retention arithmetic
+)
+decided=("${COVERED[@]}" "${UNCOVERED[@]}")
+[ "${#decided[@]}" -eq "${WANT_CHECKS}" ] || \
+    die "${#decided[@]} of wave 1's ${WANT_CHECKS} checks are listed as covered or exempt." \
+        "A check was added, removed or renumbered. Put it in COVERED with a" \
+        "case below, or in UNCOVERED with the reason it has none."
+for n in "${found[@]}"; do
+    seen=0
+    for d in "${decided[@]}"; do
+        [ "${d}" = "${n}" ] && { seen=1; break; }
+    done
+    [ "${seen}" -eq 1 ] || \
+        die "check ${n} is in neither COVERED nor UNCOVERED." \
+            "Nothing below exercises it and nothing says that is deliberate."
+done
+ok "each of wave 1's ${WANT_CHECKS} checks is covered (${#COVERED[@]}) or exempt with a reason (${#UNCOVERED[@]})"
+
 # The text of one check, or a hard failure. A check whose fragment is
 # missing or empty is a case that would otherwise pass silently.
 check_text() {
@@ -281,13 +388,19 @@ fixture_git() {
         "$@"
 }
 
-# Every commit this suite makes goes through here, and this refuses to
-# commit anything that is not the fixture. The suite plants defects
-# for a living, and a defect committed to the checkout by a wrong
-# variable would be indistinguishable from the developer's own work.
-fixture_commit() {
-    # $1 fixture directory, $2 message
-    local dir="$1" msg="$2" top
+# The guard every commit this suite makes passes first: it refuses
+# anything that is not the fixture. The suite plants defects for a
+# living, and a defect committed to the checkout by a wrong variable
+# would be indistinguishable from the developer's own work. It is a
+# helper of its own rather than the first half of fixture_commit
+# because one case has to commit without `git add -A` -- an index-only
+# mode change that an add would undo -- and the header's claim that
+# every fixture commit is guarded has to be true by construction for
+# that case too, not true because the directory it was handed happened
+# to come from new_fixture.
+fixture_guard() {
+    # $1 fixture directory
+    local dir="$1" top
     top="$(fixture_git "${dir}" rev-parse --show-toplevel)" || \
         die "${dir} is not a git work tree."
     top="$(cd "${top}" && pwd -P)"
@@ -301,6 +414,12 @@ fixture_commit() {
         "$(cd "${WORK}" && pwd -P)"/*) ;;
         *) die "refusing to commit: ${top} is outside the fixture directory ${WORK}." ;;
     esac
+}
+
+fixture_commit() {
+    # $1 fixture directory, $2 message
+    local dir="$1" msg="$2"
+    fixture_guard "${dir}"
     fixture_git "${dir}" add -A
     fixture_git "${dir}" commit --quiet --no-verify -m "${msg}"
 }
@@ -401,6 +520,28 @@ assert_ran() {
     return 0
 }
 
+# The four counts out of the census line a check printed for one file,
+# space-separated, or nothing if the line is absent or not that shape.
+# One parser, because assert_census and assert_read differ only in the
+# floor they then apply: a change to the census line's format that
+# missed one copy would leave that helper unable to parse and
+# reporting the absence as "nothing says the check read it" -- a
+# finding about the runbook that is really a defect in the helper.
+census_counts() {
+    # $1 output file, $2 the file the census is for
+    CENSUS_PATH="$2" awk '
+        BEGIN { p = ENVIRON["CENSUS_PATH"] ": " }
+        index($0, p) == 1 {
+            s = substr($0, length(p) + 1)
+            if (s ~ /^[0-9]+ top-level assignment\(s\) and [0-9]+ reference\(s\) read, plus [0-9]+ across [0-9]+ function scope\(s\)$/) {
+                gsub(/[^0-9]+/, " ", s)
+                print s
+                exit
+            }
+        }
+    ' "$1"
+}
+
 # The census line a check prints for a file it walked, asserted as a
 # shape with a floor of one rather than as the counts it printed
 # today. The line is the proof that the check read the tree it was
@@ -416,17 +557,7 @@ assert_ran() {
 assert_census() {
     # $1 case name, $2 output file, $3 the file the census is for
     local name="$1" out="$2" path="$3" counts
-    counts="$(CENSUS_PATH="${path}" awk '
-        BEGIN { p = ENVIRON["CENSUS_PATH"] ": " }
-        index($0, p) == 1 {
-            s = substr($0, length(p) + 1)
-            if (s ~ /^[0-9]+ top-level assignment\(s\) and [0-9]+ reference\(s\) read, plus [0-9]+ across [0-9]+ function scope\(s\)$/) {
-                gsub(/[^0-9]+/, " ", s)
-                print s
-                exit
-            }
-        }
-    ' "${out}")"
+    counts="$(census_counts "${out}" "${path}")"
     if [ -z "${counts}" ]; then
         fail "${name}: no census line for ${path}, so nothing says the check read it"
         sed 's/^/          /' "${out}"
@@ -620,17 +751,7 @@ refute_signature() {
 assert_read() {
     # $1 case name, $2 output file, $3 the file the census is for
     local name="$1" out="$2" path="$3" counts
-    counts="$(CENSUS_PATH="${path}" awk '
-        BEGIN { p = ENVIRON["CENSUS_PATH"] ": " }
-        index($0, p) == 1 {
-            s = substr($0, length(p) + 1)
-            if (s ~ /^[0-9]+ top-level assignment\(s\) and [0-9]+ reference\(s\) read, plus [0-9]+ across [0-9]+ function scope\(s\)$/) {
-                gsub(/[^0-9]+/, " ", s)
-                print s
-                exit
-            }
-        }
-    ' "${out}")"
+    counts="$(census_counts "${out}" "${path}")"
     if [ -z "${counts}" ]; then
         fail "${name}: no census line for ${path}, so nothing says the check read it"
         sed 's/^/          /' "${out}"
@@ -1372,7 +1493,12 @@ refute_signature 'element hooks: every committed hook is executable' \
 
 # The planted defect, in the shape the issue describes: a hook added
 # without the bit. chmod before the commit, so the index records 100644.
-HOOK="$(fixture_git "${CASE64}" ls-files -- 'elements/*/*.d/*' | head -n 1)"
+# mapfile and not `| head -n 1`: under pipefail a producer killed by
+# SIGPIPE when head exits makes the substitution 141, and errexit then
+# ends the run with no message at all -- a silent exit from a suite
+# whose point is that silence cannot pass for a result.
+mapfile -t hooks < <(fixture_git "${CASE64}" ls-files -- 'elements/*/*.d/*')
+HOOK="${hooks[0]:-}"
 [ -n "${HOOK}" ] || die "the fixture holds no element hook to plant a mode on."
 chmod -x "${CASE64}/${HOOK}"
 fixture_commit "${CASE64}" 'commit a hook without the execute bit'
@@ -1383,8 +1509,13 @@ expect_signature 'element hooks: a hook committed 100644 is reported' \
 # The same defect with the working tree left executable, which is what a
 # check reading the file system would call clean. Only the index is
 # wrong here, and only an index read can see it.
+# The commit here cannot go through fixture_commit, whose `git add -A`
+# would read the executable working-tree copy back over the index
+# change this case is about -- so it calls the guard itself rather
+# than being the one commit in the suite that is unguarded.
 CASE64B="$(new_fixture hooks-index-only)"
 fixture_git "${CASE64B}" update-index --chmod=-x -- "${HOOK}"
+fixture_guard "${CASE64B}"
 fixture_git "${CASE64B}" commit --quiet --no-verify -m 'commit a hook without the execute bit'
 [ -x "${CASE64B}/${HOOK}" ] || die "the working tree copy of ${HOOK} is not executable."
 hook_modes "${CASE64B}" "${WORK}/hooks-index.out"

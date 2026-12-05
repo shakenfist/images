@@ -3,10 +3,15 @@
 # Run every tools/test-*.sh, reporting each, and fail if any failed.
 #
 # Each suite is self-contained -- it builds its fixtures under a
-# temporary directory and needs only bash, git and python3 -- so this
-# is what ci.yml runs on a pull request and what to run locally before
+# temporary directory and needs no network and no root -- so this is
+# what ci.yml runs on a pull request and what to run locally before
 # changing build.sh or an element. A glob rather than a list, so a new
 # suite is run without anyone remembering to add it here.
+#
+# Most need only bash, git and python3. test-push-audit.sh runs
+# PUSH-AUDIT.md's own commands, which assume a GNU userland, so it
+# also needs GNU awk, GNU grep and a python3 that can import yaml; it
+# asserts all three before running anything and says what to install.
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

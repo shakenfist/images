@@ -52,13 +52,18 @@ here as line counts, for the same reason the total is not:
 arithmetic off them is one subtraction, where a figure written
 here would be a third baseline nothing bumps and nothing checks.
 The seam a split would follow is wave 1's commands,
-which belong in an executable script -- the regression test
-recorded under future work in
-[docs/plans/PLAN-image-build-modernisation.md](docs/plans/PLAN-image-build-modernisation.md)
-extracts them anyway -- and moving them is a change to `tools/`,
-which this document does not make. Until then check 14 reports
+which belong in an executable script.
+`tools/test-push-audit.sh` now extracts them from this file and
+runs them on every pull request, which is the half of that move
+that buys the testing; moving them out for good is a change to
+`tools/` that this document does not make, and the commands would
+still have to be readable here either way. So check 14 reports
 this file on any change that touches it, which is the by-hand
-ratchet the block asks for.
+ratchet the block asks for. Which of the eighteen checks that
+suite exercises, and which it only extracts, is in
+[docs/push-audit.md](docs/push-audit.md): read that before
+editing a fenced block below, because an edit to a covered
+command turns CI red and an edit to an uncovered one does not.
 
 ### The audit range
 
@@ -215,9 +220,11 @@ substitution, `${var:?message}`, `read -r -d ''` and
 not under `set -e`. Several greps exit 1 when they find nothing,
 which is the result they are reporting, and checks 6, 7 and 9
 exit non-zero when they report a finding, including inside their
-own controls, where the finding is the point. That is the first
-thing to deal with when the recorded future work extracts these
-commands into a script.
+own controls, where the finding is the point. That is why
+`tools/test-push-audit.sh` runs each extracted block as a child
+`bash` and asserts what it printed rather than what it exited
+with: a fenced block's status is whatever its last line returned,
+which is often a cleanup.
 
 The awk programs in checks 6 and 7 are single-quoted, so nothing
 inside them -- their own comments included -- may contain an
@@ -237,7 +244,11 @@ worst failure class. `grep -c` returning a bare count with `-f`,
 `xargs -0r`, `comm`, `sort -rn` and `git grep -I` are
 GNU/Linux-shaped the same way. The Debian build host and the
 hosted runners both are a GNU userland; run the audit on one of
-them.
+them. `tools/test-push-audit.sh` asserts GNU `awk` and GNU `grep`
+before it runs any of these commands, so the suite cannot report
+them broken on a host they were never written for -- but that
+guard is in the suite and not in this file, and an auditor
+pasting a block into a shell is not covered by it.
 
 **Every command below is run from the repository root.** Git
 resolves a pathspec against the current directory, so from a
@@ -355,7 +366,7 @@ pre-commit run --all-files
 # 2. The unit suites, with their counts on screen. pre-commit
 # does not run them -- ci.yml runs them as a separate job -- so a
 # clean pre-commit says nothing about them. Eleven suites and
-# 260 checks pass today. Read the counts rather than the exit
+# 262 checks pass today. Read the counts rather than the exit
 # status: every suite extracts the region of build.sh, of the
 # element or of this file that it tests out of the shipped file at
 # run time, so that it tests what actually ships, and a suite
@@ -2006,7 +2017,7 @@ count: the second is how many of those markers reached a verdict
 line, and a marker that did not is named on its own line and fails
 the check through the verdict exit rather than through the floor.
 `tools/run-tests.sh` reports an
-exit of 0 and check 2 a verdict exit of 0, with a total of 260 or
+exit of 0 and check 2 a verdict exit of 0, with a total of 262 or
 an explained fall, check 13 reports a non-shallow
 repository, checks 3, 4, 6, 7, 8, 9, 10, 11 and 14 report what
 they report today, the controls in checks 6, 7 and 13 report the
@@ -2025,7 +2036,7 @@ three inventories and its nine sudo lines, and of check 11's
 six-line `set -x` baseline, as of the six that were named here
 before.
 
-The suite condition is two things because 260 moves. A total that
+The suite condition is two things because 262 moves. A total that
 falls without a suite being deleted means an extraction stopped
 matching, which is the defect worth gating on, and that is what
 "or an explained fall" covers -- but the invariant underneath it

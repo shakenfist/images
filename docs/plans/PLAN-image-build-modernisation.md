@@ -3670,10 +3670,14 @@ adding a twelfth suite in a clone, which fails the case.
 
 **The second figure in check 2 is the same kind of baseline and is left
 to Phase 8.** The total number of checks the suites report -- 190 before
-this phase, 256 after -- is stated in check 2's comment and again in the
-exit condition, and nothing derives or guards it: any pull request that
-adds a test case to any suite moves it, and 7c had to correct it twice
-inside one step, because its own added assertion changed it. Check 2
+this phase, and whatever check 2's comment states now -- is in check 2's
+comment and again in the exit condition, and nothing derives or guards
+it: any pull request that adds a test case to any suite moves it, and 7c
+had to correct it twice inside one step, because its own added assertion
+changed it. The figure is deliberately not restated here, because a plan
+note restating it is a third copy to update; it was 256 when 7c ran and
+262 after the first review round, which is the rate the Phase 8 finding
+is about. Check 2
 hedges the figure already ("or an explained fall") and the clauses the
 exit condition really rests on are the floor and the 0-passed rule, so
 whether the runbook should state a total at all is a question about what
@@ -3690,6 +3694,115 @@ the seam a split would follow, why that seam is not taken -- the split
 that would follow it either creates a twelfth suite the runner globs or
 the first shared library under `tools/` -- and what may not be cut to
 shorten it.
+
+**First review round: 1 fix, 3 document, 10 consider, 1 none.** The
+`fix` item and all three `document` items were taken, with four of the
+ten `consider` items. Nothing in the round was a defect in code an
+earlier round of *this* phase added, there being no earlier round; two
+items were about claims this phase's own commits made false.
+
+* **The suite inherited the runbook's GNU-userland assumption without
+  stating it** (item 1, `fix`). The literal-edit engine slurps a whole
+  file with `RS = "\0"`, and `mutations.txt`'s `hash-order-forced`
+  record injects `PROCINFO["sorted_in"]`, which only gawk honours --
+  under any other awk that mutant survives and is reported as the case
+  having passed with the check broken, which is a finding about the
+  runbook that is really a finding about the host. The review named
+  mawk as the implementation that breaks `RS = "\0"`; that part is
+  wrong and was checked rather than taken on trust -- Debian's mawk
+  1.3.4 reads it as a single NUL and gives one record, the same as
+  gawk. `busybox awk` is the one that reads it as the empty string and
+  splits into paragraphs, and with the guard removed and busybox awk
+  first on `PATH` the run dies with `edit 'build-release-mismatch'
+  matched 0`, naming the runbook and not the host. Fixed by asserting
+  the preconditions rather than the one call: GNU awk, GNU grep --
+  `PUSH-AUDIT.md`'s preamble already records that a BSD grep reads
+  check 8's back-reference as a literal and reports clean, which is
+  this file's worst failure class -- and a `python3` that can
+  `import yaml`, which was item 6 (`consider`) and is the same class.
+  `tools/run-tests.sh`'s header and `ci.yml`'s comment both advertised
+  the suites as needing only bash, git and python3, and are corrected.
+
+* **The runbook still called the suite future work** (found by sweeping
+  item 12's class rather than reported). Item 12 said `docs/push-audit.md`
+  was linked from nowhere. The root was worse: `PUSH-AUDIT.md`'s own
+  preamble said the regression test was "recorded under future work in
+  [the plan]" and that moving the commands "is a change to `tools/`,
+  which this document does not make", and the bash-not-sh note said the
+  exit-status problem was "the first thing to deal with when the
+  recorded future work extracts these commands into a script". This
+  phase's first commit made all three false. Rewritten to say what the
+  suite does, with the pointer item 12 asked for put in the first of
+  them, where someone about to edit a fenced block is reading.
+
+* **`docs/push-audit.md` overstated what CI executes** (item 3,
+  `document`). It read as though every fenced wave-1 block is run. Five
+  of the eighteen checks are: 2, 6, 7, 9 and 10. The page now names
+  them, says what the other thirteen get instead -- extracted, counted,
+  inventoried, not run -- and says plainly that editing an uncovered
+  command is still reviewed only by eye.
+
+* **The coverage boundary was nowhere in the suite** (item 2,
+  `consider`, taken). `WANT_CHECKS=18` makes a nineteenth check fail
+  the run, but the fix for that failure is to write 19, with no case
+  and no complaint -- which is the same shape as the slack floor of ten
+  this phase's second commit found, a figure that stayed green while
+  the thing it measured went slack. The suite now carries `COVERED` and
+  `UNCOVERED` with a reason per exemption, and asserts that every check
+  the extraction found is in exactly one of them. Item 10, which asks
+  for the same treatment of the runbook's prose restatements of the
+  suite floor ("Eleven suites", "floor of eleven"), is declined: the
+  slack there runs the harmless way -- prose reading low while the
+  derived floor is right is a readability defect, not a check reporting
+  clean -- and the mechanism would need a number-word table in the
+  suite, which is itself a new unguarded thing.
+
+* **Three smaller items in new code, taken.** The index-only hook case
+  committed without the fixture guard, because `fixture_commit`'s
+  `git add -A` would undo the `update-index --chmod=-x` it is about --
+  so the header's claim that every fixture commit is guarded was true
+  by accident; `fixture_guard` is now its own helper and that case
+  calls it (item 5). `git ls-files | head -n 1` under `pipefail` is a
+  latent SIGPIPE abort with no message, in a suite whose whole point is
+  that silence cannot pass for a result; replaced with `mapfile` (item
+  13). `assert_census` and `assert_read` carried byte-identical
+  twelve-line census parsers, where a format change missing one copy
+  would make that helper report "nothing says the check read it" -- a
+  finding about the runbook caused by the helper; extracted as
+  `census_counts` (item 8).
+
+* **Declined, with the reason.** Item 4 asks for an assertion tying
+  every non-blank line inside a wave-1 fence to the check extracted
+  from it, on the grounds that R5's guarantee is only implemented at
+  fence-count granularity. R5's text is about a block being split or
+  merged, which the fence and check counts do catch; the gap the item
+  names -- a check's opening lines moved above its own header -- is
+  real but is not what R5 claims, and the assertion for it is fragile.
+  Item 7 (deriving the three near-duplicate check-2 logs from the real
+  one) and item 9 (collapsing the three `-quiet` check 10 cases into
+  the runs before them) are a readability point and a cost point on
+  frozen inputs and correct code; both are restructuring, and the loop
+  this phase exists to leave is the one where addressing a `consider`
+  item introduces the regression the next round finds. Item 14 asks for
+  the definition-of-done item citing the expiring harvest path to be
+  reworded; the equality it names was verified on 2026-12-06 and is
+  recorded above, and rewriting a checklist a reviewer has already read
+  against is worth less than leaving it with its result beside it.
+  Item 15 is informational: CI already globs and executes PR-authored
+  `tools/test-*.sh` on that runner, so the trust boundary is unchanged.
+
+* **The verification.** Ten mutations, in a script carried for the next
+  round rather than improvised: each of the three preconditions broken
+  in turn (including a real `busybox awk` first on `PATH`, and a
+  `python3` stub that cannot import yaml), a check dropped from both
+  coverage lists, a check renumbered so the count still passes but the
+  membership does not, a covered check moved to the exemption list, the
+  hook case's guard pointed at this checkout, the shared census parser
+  made unable to parse, and the hook glob made to match nothing. Ten
+  killed, none survived. `tools/run-tests.sh` now reports eleven suites
+  and 262 checks, up from 260 -- the two added assertions are the
+  precondition line and the coverage-boundary line -- and `PUSH-AUDIT.md`
+  and this note are both moved with it.
 
 **Two small plan corrections, 2026-12-06.** 7d's row asked for "the
 markdown and mermaid linters" to pass. This repository has neither:

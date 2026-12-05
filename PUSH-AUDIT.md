@@ -355,7 +355,7 @@ pre-commit run --all-files
 # 2. The unit suites, with their counts on screen. pre-commit
 # does not run them -- ci.yml runs them as a separate job -- so a
 # clean pre-commit says nothing about them. Eleven suites and
-# 256 checks pass today. Read the counts rather than the exit
+# 260 checks pass today. Read the counts rather than the exit
 # status: every suite extracts the region of build.sh, of the
 # element or of this file that it tests out of the shipped file at
 # run time, so that it tests what actually ships, and a suite
@@ -2006,7 +2006,7 @@ count: the second is how many of those markers reached a verdict
 line, and a marker that did not is named on its own line and fails
 the check through the verdict exit rather than through the floor.
 `tools/run-tests.sh` reports an
-exit of 0 and check 2 a verdict exit of 0, with a total of 256 or
+exit of 0 and check 2 a verdict exit of 0, with a total of 260 or
 an explained fall, check 13 reports a non-shallow
 repository, checks 3, 4, 6, 7, 8, 9, 10, 11 and 14 report what
 they report today, the controls in checks 6, 7 and 13 report the
@@ -2025,7 +2025,7 @@ three inventories and its nine sudo lines, and of check 11's
 six-line `set -x` baseline, as of the six that were named here
 before.
 
-The suite condition is two things because 256 moves. A total that
+The suite condition is two things because 260 moves. A total that
 falls without a suite being deleted means an extraction stopped
 matching, which is the defect worth gating on, and that is what
 "or an explained fall" covers -- but the invariant underneath it

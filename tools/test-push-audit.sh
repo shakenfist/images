@@ -1342,6 +1342,55 @@ rc="$(run_check 10 "${CASE10D}" "${FIXTURE_ORIGIN}..HEAD" "${WORK}/c10-loose.out
 expect_killed_by c10-diff-unanchored "${rc}" "${WORK}/c10-loose.out" \
     '+  pages: writeish' || true
 
+# The element hooks must be committed executable. diskimage-builder runs
+# the files in an element's *.d directories and skips, without a word,
+# any that lack the execute bit: the build exits zero and the image is
+# published without that configuration. The mode that matters is the one
+# in the index, because that is what a clone gets, so it is read with
+# git ls-files -s and not from the working tree, which can be executable
+# when the commit is not. A tree with no hooks in it is reported as a
+# failure and not as a clean one, for the same reason every case above
+# asserts its input: nothing read is not nothing wrong.
+hook_modes() {
+    # $1 fixture directory, $2 output file
+    local dir="$1" out="$2" mode path n=0
+    : > "${out}"
+    while read -r mode _ _ path; do
+        n=$(( n + 1 ))
+        [ "${mode}" = '100755' ] || printf 'NOT EXECUTABLE: %s (%s)\n' "${path}" "${mode}" >> "${out}"
+    done < <(fixture_git "${dir}" ls-files -s -- 'elements/*/*.d/*')
+    printf 'hooks read: %s\n' "${n}" >> "${out}"
+    [ "${n}" -gt 0 ] || printf 'NOT EXECUTABLE: no hooks found under elements/*/*.d/\n' >> "${out}"
+}
+
+CASE64="$(new_fixture hooks-executable)"
+hook_modes "${CASE64}" "${WORK}/hooks-clean.out"
+expect_signature 'element hooks: the tree reads at least one hook' \
+    "${WORK}/hooks-clean.out" 'hooks read: ' || true
+refute_signature 'element hooks: every committed hook is executable' \
+    "${WORK}/hooks-clean.out" 'NOT EXECUTABLE' || true
+
+# The planted defect, in the shape the issue describes: a hook added
+# without the bit. chmod before the commit, so the index records 100644.
+HOOK="$(fixture_git "${CASE64}" ls-files -- 'elements/*/*.d/*' | head -n 1)"
+[ -n "${HOOK}" ] || die "the fixture holds no element hook to plant a mode on."
+chmod -x "${CASE64}/${HOOK}"
+fixture_commit "${CASE64}" 'commit a hook without the execute bit'
+hook_modes "${CASE64}" "${WORK}/hooks-plain.out"
+expect_signature 'element hooks: a hook committed 100644 is reported' \
+    "${WORK}/hooks-plain.out" "NOT EXECUTABLE: ${HOOK} (100644)" || true
+
+# The same defect with the working tree left executable, which is what a
+# check reading the file system would call clean. Only the index is
+# wrong here, and only an index read can see it.
+CASE64B="$(new_fixture hooks-index-only)"
+fixture_git "${CASE64B}" update-index --chmod=-x -- "${HOOK}"
+fixture_git "${CASE64B}" commit --quiet --no-verify -m 'commit a hook without the execute bit'
+[ -x "${CASE64B}/${HOOK}" ] || die "the working tree copy of ${HOOK} is not executable."
+hook_modes "${CASE64B}" "${WORK}/hooks-index.out"
+expect_signature 'element hooks: a hook wrong only in the index is reported' \
+    "${WORK}/hooks-index.out" "NOT EXECUTABLE: ${HOOK} (100644)" || true
+
 echo
 echo "${passed} passed, ${failed} failed."
 [ "${failed}" -eq 0 ]

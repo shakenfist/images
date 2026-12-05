@@ -3344,10 +3344,20 @@ which is the shape of the driver Phase 8 needs as well.
 
 Three smaller findings:
 
-* **Wave 1 is eighteen checks in ten fenced blocks.** The mapping
+* **Wave 1 is eighteen checks in nine fenced blocks.** The mapping
   is not one to one, so a harness keyed on check numbers and an
   extractor keyed on fenced blocks disagree by construction. 7a
-  picks one and says which.
+  picks one and says which. (This item first said ten. The file
+  holds ten fences, but the tenth, at lines 2287-2291, is wave 2's
+  own command for brief 2a and sits after the `## Wave 2` heading at
+  2070. Corrected 2026-12-06 by 7a, which found it while proving its
+  extraction against the harvest. Wave 1 never held ten: walking
+  Phase 6's commits, it was eight fences until 3922277 and nine from
+  there on, while the file's total went nine to ten. So the later
+  rounds' "all ten fenced blocks parse under `bash -n`" counts the
+  whole file, which is what they ran, and the earlier rounds' "wave
+  1's nine fenced blocks" counts the wave; both are right and only
+  this item was wrong.)
 * **`tools/run-tests.sh` reports ten suites, and its last line is
   not a total.** The run ends `24 passed, 0 failed.` followed by
   `All suites passed.`, and the 24 belongs to the final suite only.
@@ -3453,7 +3463,8 @@ what the shared-block extraction diffs already do.
 
 | Step | Effort | Model | Isolation | Brief for sub-agent |
 |------|--------|-------|-----------|---------------------|
-| 7a | high | opus | none | **Land the harvest, then write the extractor and the suite skeleton.** Read first: `PUSH-AUDIT.md` wave 1 in full (lines 153-2069, eighteen checks in ten fenced blocks), `tools/run-tests.sh` (the `test-*.sh` glob and how a suite reports), and two existing suites for house style -- `tools/test-build-dispatch.sh` and `tools/test-freshness-issue.sh`. The harvested material is at `/srv/nobackups/claude-tmp/claude-1000/s/990544340816/scratchpad/phase07-harvest/`: `round14/` has ten extracted blocks plus a `PUSH-AUDIT.md.bak` that is byte for byte the shipped file, `round13/` has a concatenated `wave1.sh` driver and the `c2`, `c9` and `c10` case dirs. Start by copying the planted inputs and the mutation list you will need into the worktree under `tools/` fixtures -- not the scratch logs (D6). Then write `tools/test-push-audit.sh`: extract each fenced wave-1 block from `PUSH-AUDIT.md` (compare your extraction against `round14/blocks/block-0*.sh`, which must come out identical because the `.bak` is the same file -- that equality is your proof the extractor works), build a fixture git repository under a temporary directory, and run **one** case end to end to establish the shape. Follow D4 exactly: a guard on every fixture commit refusing a tree outside the fixture directory; an unresolved signature fails the case; mutations are literal replacements that exit non-zero when they do not apply; every mutant under `timeout` with a non-blocking stdin, a timeout counting as the case passing. Say in your report which of check number or fenced-block number the suite is keyed on and why, because they are eighteen against ten and the choice shapes 7b. Do **not** port the rest of the cases, change `PUSH-AUDIT.md`, or touch `build.sh`, `elements/` or the workflows. Verify: `bash -n tools/test-push-audit.sh`; the pinned shellcheck (`shellcheck-py==0.11.0.1`, `shellcheck -x`) clean, because `.pre-commit-config.yaml` covers `^(tools/.*|build\.sh)$`; `tools/run-tests.sh` reports eleven suites and passes; and the same under a shallow detached clone (`git clone --depth 1 file://$PWD`, checkout the sha, run the suite) to prove D4. Note that `run-tests.sh`'s last count line is the final suite's, not a total. |
+| 7a | high | opus | none | **Land the harvest, then write the extractor and the suite skeleton.** Read first: `PUSH-AUDIT.md` wave 1 in full (lines 153-2069, eighteen checks in nine fenced blocks; the file's
+tenth fence belongs to wave 2), `tools/run-tests.sh` (the `test-*.sh` glob and how a suite reports), and two existing suites for house style -- `tools/test-build-dispatch.sh` and `tools/test-freshness-issue.sh`. The harvested material is at `/srv/nobackups/claude-tmp/claude-1000/s/990544340816/scratchpad/phase07-harvest/`: `round14/` has ten extracted blocks plus a `PUSH-AUDIT.md.bak` that is byte for byte the shipped file, `round13/` has a concatenated `wave1.sh` driver and the `c2`, `c9` and `c10` case dirs. Start by copying the planted inputs and the mutation list you will need into the worktree under `tools/` fixtures -- not the scratch logs (D6). Then write `tools/test-push-audit.sh`: extract each fenced wave-1 block from `PUSH-AUDIT.md` (compare your extraction against `round14/blocks/block-0*.sh`, which must come out identical because the `.bak` is the same file -- that equality is your proof the extractor works), build a fixture git repository under a temporary directory, and run **one** case end to end to establish the shape. Follow D4 exactly: a guard on every fixture commit refusing a tree outside the fixture directory; an unresolved signature fails the case; mutations are literal replacements that exit non-zero when they do not apply; every mutant under `timeout` with a non-blocking stdin, a timeout counting as the case passing. Say in your report which of check number or fenced-block number the suite is keyed on and why, because they are eighteen against nine and the choice shapes 7b. Do **not** port the rest of the cases, change `PUSH-AUDIT.md`, or touch `build.sh`, `elements/` or the workflows. Verify: `bash -n tools/test-push-audit.sh`; the pinned shellcheck (`shellcheck-py==0.11.0.1`, `shellcheck -x`) clean, because `.pre-commit-config.yaml` covers `^(tools/.*|build\.sh)$`; `tools/run-tests.sh` reports eleven suites and passes; and the same under a shallow detached clone (`git clone --depth 1 file://$PWD`, checkout the sha, run the suite) to prove D4. Note that `run-tests.sh`'s last count line is the final suite's, not a total. |
 | 7b | high | opus | none | **Port the carried planted-input cases.** Depends on 7a's keying choice; read its report and its suite first. The cases, with where they are: round 13's thirteen against check 10's permissions parse (`round13/c10/harness.sh`, with `check10-before.py` and `check10-after.py` showing which six failed against the shipped command -- cover the blanket string form in both directions, `FORBIDDEN` on a self-hosted job and `GRANTED` on a hosted one, a blanket word the parse does not recognise, a `permissions:` value that is neither mapping nor string, and the shapes that already worked so the fix cannot regress); round 13's two planted `run-tests.sh` logs against check 2 (`round13/c2`, a suite whose own output contains a line beginning `=== `, which inflated the marker count the floor of ten is checked against); round 14's eight mutations against check 7 (`round14/mutate-round14.sh` and `check7.sh`, including the first multi-finding fixture wave 1 has had -- four late-assignment findings in one file, which is the only input that can tell a file-order walk from a hash-order one -- plus the finding order, the two floors failing independently, and a function written `foo ( ) {` not failing the opener cross-check); and the twelfth round's three named shapes (an `export` inside a function body whose dependency is assigned later in the same body; the same shape where the name is also assigned at the top level, which must stay **silent**; and a permission scope outside check 10's old name list, such as `security-events: write` added to an existing `permissions:` block). Both of round 13's suites build their input from the real tree -- a fixture `image-build.yml` copied and edited, a log captured from a real run and then mutated -- and that is a constraint to keep, not an accident. State the final case count and, for each case, which check it exercises and whether it is expected to find something or to stay silent; a case that cannot be resolved to a signature fails rather than passes. Report any case you could not port and why. Do **not** change `PUSH-AUDIT.md` here -- a case that fails because the shipped command is wrong is 7c's input, and you should leave it failing and say so. |
 | 7c | high | opus | none | **Fix the wave-1 commands the harness proves wrong.** Input: 7b's list of failing cases. For each, decide whether it is a defect in the command or a defect in the case, and say which -- a case that encodes a misreading of what the check promises is the case's bug. Fix the commands in `PUSH-AUDIT.md`, in place, inside their fenced blocks, keeping the comment above each check that records which blind spot it chose; the embedded shared blocks are **untouchable** (ten of them, `grep -c 'shared-block:'` must stay 10 and each must still diff empty against its canonical file). Respect D7's bound: a grep that misses a shape it claims to cover is yours to fix; a check that asks the wrong question is a finding to record under an *Execution notes* heading in this phase's section for Phase 8 to carry, not to redesign here. Every flag goes before `--`, never after it. No command may name `master` or `origin/master`. After each fix, re-run the case that caught it and the whole suite, and in the commit message name, per fix, the case that caught it and what the command did before. Verify: `tools/run-tests.sh` passes; `pre-commit run --all-files` passes, and if a whitespace hook wants to change a line inside an embedded block, stop and report rather than letting it; `grep -c 'shared-block:' PUSH-AUDIT.md` is 10; `grep -n ' -- .*--name-only\| -- .*--stat' PUSH-AUDIT.md` prints nothing; `grep -c 'origin/master\|refs/heads/master' PUSH-AUDIT.md` is 0; and the extraction equality from 7a still holds for every block you did not deliberately change. |
 | 7d | medium | sonnet | none | **Assert the element hooks are executable, and document the suite.** First shakenfist/images#64: add a case to `tools/test-push-audit.sh` (or a sibling if 7a's shape argues for one -- read its report) asserting that every `elements/*/*.d/*` hook is committed executable, read from the index with `git ls-files -s` rather than from the working tree, because the mode that matters is the one that is committed. All eleven are `100755` today, so the guard catches nothing as it stands: plant a `100644` in the fixture to prove the case fails, and show that in the commit message, per this repository's convention of demonstrating each guard. Then the documentation. `docs/` is the home: add a short section to the developer-facing documentation saying that `PUSH-AUDIT.md`'s wave-1 commands are executed by `tools/test-push-audit.sh` on every pull request, that a change to a fenced wave-1 block is therefore a change CI checks, and that the suite builds its own fixture repository so it works under CI's shallow clone. Check the other three and change nothing without a reason you can state: `AGENTS.md` is 23 lines and already points at `PUSH-AUDIT.md`, so add a line only if "the wave-1 commands are tested" is a convention an agent cannot infer from the pointer -- argue it either way in your report rather than editing on reflex; `ARCHITECTURE.md` describes the build pipeline and the element system, and this phase changes neither; `README.md` is a pitch and gains no feature and no documentation link. Verify: `pre-commit run --all-files`, `tools/run-tests.sh`, `wc -l AGENTS.md` is 24 or fewer, and the markdown and mermaid linters pass. |
@@ -3496,7 +3507,7 @@ only by re-deriving it from `PUSH-AUDIT.md` -- which is the fourteen
 rounds over again.
 
 **R5. The extractor and the runbook disagree about fencing.** Eighteen
-checks live in ten fenced blocks, and a later edit to `PUSH-AUDIT.md`
+checks live in nine fenced blocks, and a later edit to `PUSH-AUDIT.md`
 can split or merge a block without anyone noticing the suite stopped
 covering a check. Mitigated by 7a's extraction equality against
 `round14/blocks`, which is a proof only for today, and properly by the
@@ -3570,6 +3581,75 @@ the step is cheap to propose and expensive to redo:
 Confirm also that the harness extracting from `PUSH-AUDIT.md` rather
 than owning a copy of the commands (D2) is the right trade, given
 that it couples a `tools/` suite to a document's fencing.
+
+#### Execution notes
+
+**2026-12-06 (AEDT), back brief.** The operator confirmed D2: the
+harness extracts the commands from `PUSH-AUDIT.md` rather than keeping
+its own copy, accepting that this couples a `tools/` suite to the
+file's fencing. The alternatives offered were the script owning the
+commands, which would have brought D3 back into scope, and extracting
+but failing the suite on any wave-1 edit at all. This session was also
+given permission to push and open the pull request once the definition
+of done is met, which is what 7e's CI item needs.
+
+**Wave 1 is nine fenced blocks, not ten, corrected above.** 7a found
+it while proving its extraction against the harvest. The file holds
+ten fences; the tenth is wave 2's own command for brief 2a. Walking
+Phase 6's commits settled that wave 1 never held ten -- eight until
+3922277, nine after -- so the later rounds' "all ten fenced blocks
+parse" counts the whole file, which is what they ran, and only this
+plan's Phase 7 text was wrong.
+
+**7a's cases are keyed by check number rather than by fenced block.**
+Nine of the ten fences hold up to five checks, the first building a
+venv over the network and the last tearing it down, so a block is not
+a runnable unit; every surviving planted input is organised by check;
+and a check is what the runbook promises something about, so a failure
+names the thing to fix. The block and check inventory is asserted
+separately, so a split or merged fence fails rather than quietly
+dropping coverage. 7b ports onto that shape.
+
+**The review sent 7a back once, over a rotting baseline.** The case
+asserted `build.sh`'s census as a literal -- 15 top-level assignments,
+11 references, 133 across 8 function scopes -- which pins the suite to
+the live build system's contents. Demonstrated rather than argued: in
+a throwaway clone, one ordinary variable assignment appended to
+`build.sh` and committed turned the suite red, 3 passed and 1 failed,
+while the finding the check exists for printed perfectly. That is the
+failure the runbook's own check-14 comment warns about, a baseline
+guaranteed to rot, and it would have landed as a red suite on whichever
+unrelated pull request next touched `build.sh`. Replaced with a shape
+assertion carrying a floor of one: a census line must be present for
+the named file and its four counts must parse as integers above zero.
+Re-proved both ways -- the same clone now passes with 16 and 12, and
+asserting a census for a file the check never walks still fails with
+"no census line ... so nothing says the check read it". The mutant is
+still killed by the finding disappearing, not by the census, so the
+weaker assertion did not weaken the case.
+
+**Four design choices 7a made beyond its brief were examined and
+kept.** Planted inputs are suffixed `.in`, which reads as "input, not
+an artefact of this repository" and also keeps the captured logs out of
+`.gitignore`'s `*.log` -- verified at `.gitignore:59`, where it had
+already silently excluded them once. The recovered inputs 7b has not
+wired yet are landed anyway and listed in the suite header as unread,
+because D6's expiry is the reason they exist at all. The fixture is
+built with `git archive HEAD` rather than copied from the working tree,
+so it is the same whether or not the developer has edits in flight. And
+a check's exit status is not asserted, because a fenced block is a
+paste into an auditor's shell and its status is whatever its last line
+returned, which is a cleanup; what it prints is the assertion, with a
+status of 124 or more treated as the suite failing to run the check
+rather than as a finding.
+
+**Verified here, not taken from the report.** The extraction of all ten
+fences is byte for byte the harvest's round-14 blocks. `tools/run-tests.sh`
+reports eleven suites and passes, `pre-commit run --all-files` passes all
+eight hooks, and the suite passes in the CI shape -- a `--depth 1` clone
+with its remote removed, `git rev-parse --is-shallow-repository` true and
+`origin/develop` absent -- which is the arrangement D4 exists for and the
+one that would otherwise hide an empty range.
 
 ### Phase 8. Push audit
 

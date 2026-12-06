@@ -45,12 +45,21 @@ jobs:
   # The shell suites in tools/ guard argument parsing, release
   # verification, the run summary and PUSH-AUDIT.md's own wave-1
   # commands. They need bash, git, a GNU userland and a python3 that
-  # can import yaml, so a static runner will do; test-push-audit.sh
-  # asserts those three before it runs anything, so a runner missing
-  # one says so in a line rather than in twenty failures.
+  # can import yaml; test-push-audit.sh asserts those three before it
+  # runs anything, so a runner missing one says so in a line rather
+  # than in twenty failures.
+  #
+  # This is the vm lane rather than the static one because that GNU
+  # userland is not optional here: the static runners carry mawk, and
+  # mutations.txt injects PROCINFO["sorted_in"], which only gawk
+  # honours -- under mawk that mutant survives and is reported as the
+  # case having passed with its check broken. The static pods also
+  # carry no sudo, so the suite's own dependency cannot be installed
+  # from a step there. The gitleaks lane installs its tool the same
+  # way on the same kind of runner.
   unit-tests:
     name: Unit tests
-    runs-on: [self-hosted, static]
+    runs-on: [self-hosted, vm, debian-13, s]
     timeout-minutes: 15
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-unit-tests
@@ -59,8 +68,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # test-push-audit.sh needs GNU awk and refuses to run under mawk.
-      # The static runners do not all carry it, so install it only when
-      # it is missing.
+      # Install it only when the lane does not already carry it.
       - name: Ensure gawk is installed
         run: |
           if ! command -v gawk >/dev/null 2>&1; then

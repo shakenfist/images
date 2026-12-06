@@ -58,6 +58,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      # test-push-audit.sh needs GNU awk and refuses to run under mawk.
+      # The static runners do not all carry it, so install it only when
+      # it is missing.
+      - name: Ensure gawk is installed
+        run: |
+          if ! command -v gawk >/dev/null 2>&1; then
+              sudo apt-get update && sudo apt-get install -y gawk
+          fi
+
       - name: Run the tools/ test suites
         run: tools/run-tests.sh
 

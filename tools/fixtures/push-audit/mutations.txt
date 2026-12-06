@@ -1,0 +1,46 @@
+# Literal breakages of PUSH-AUDIT.md's wave-1 commands, one per line.
+#
+# Each one re-introduces a defect a command was changed to avoid, so
+# each is a mutant some case has to kill. They are literal text rather
+# than patterns because a pattern that no longer matches applies to
+# nothing and exits zero: the mutant is then identical to the original
+# and its case "kills" it without having tested anything. The suite
+# matches each exactly once and fails the run otherwise, which turns
+# the command text moving into a failure that names the mutation.
+#
+# Fields are separated by a single tab, and the text of a field is
+# literal with one exception: \N means a newline, so a record can span
+# lines of the file it edits. A tab separates and \N escapes because
+# the commands themselves are full of pipes and of \n and \t written
+# out as two characters inside awk programs, and none of them contains
+# a tab or a capital-N escape.
+#
+#   name<TAB>the text to find<TAB>the text to put in its place
+#
+# One replacement per record. A mutant that needs two edits is two
+# records applied in turn -- check 7's hash-order pair, and the third
+# record that forces a traversal on top of it.
+#
+# Not every way of breaking a check is a text mutation. Check 7's two
+# floors are driven by its arguments and live in substitutions.txt,
+# because a floor made impossible is an input to a case rather than a
+# broken command.
+
+# check 2
+c2-loose-marker	/^=== test-[^[:space:]]+\.sh$/	/^=== /
+
+# check 7
+late-comparison-vacuous	if (ref[p[1], p[2]] >= asgn[p[1], p[2]]) continue	if (ref[p[1], p[2]] >= 0) continue
+hash-order-walk-loop	for (i = 1; i <= na; i++) {	for (k in asgn) {
+hash-order-walk-split	split(aorder[i], p, SUBSEP)	split(k, p, SUBSEP)
+hash-order-forced	END {	END { PROCINFO["sorted_in"] = "@ind_str_desc";
+dropped-local-a	    local a	    :
+adjacent-paren-loose	/\([ \t]*\)[ \t]*\{/ { loose++ }	/\(\)[ \t]*\{/ { loose++ }
+
+# check 9
+c9-dispatch-in-grep	|schedule|issue_comment)\b	|schedule|issue_comment|workflow_dispatch)\b
+c9-near-miss-unanchored	|schedule|issue_comment)\b	|schedule|issue_comment)
+
+# check 10
+c10-word-list	if k in ("(all)", "(unreadable)"))	if isinstance(eff[k], str) and eff[k] == "write-all")
+c10-diff-unanchored	(read|write|none)[[:space:]]*$)	(read|write|none))

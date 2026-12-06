@@ -1,0 +1,12 @@
+#!/bin/bash
+
+# A stand-in log shipper carrying the defect check 7 exists for: the
+# exported URL interpolates a host name the next line assigns, so the
+# value exported is "/loki/api/v1/push" and nothing says so. The
+# $LOKI_HOST in this comment is here on purpose -- the check skips
+# comment lines, so it must not be the reference that is reported.
+
+export LOKI_URL="${LOKI_HOST}/loki/api/v1/push"
+LOKI_HOST="https://loki.invalid"
+
+curl --silent --request POST "${LOKI_URL}" --data-binary @- || true

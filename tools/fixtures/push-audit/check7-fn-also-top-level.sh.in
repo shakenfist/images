@@ -1,0 +1,18 @@
+#!/bin/bash
+
+# The same shape as the late export in a function body, except that
+# the name is also assigned at the top level. A function reads what its
+# caller set, and whether the body runs before or after the top-level
+# assignment is not something the text says, so this must stay silent:
+# reporting it is how a check that reads function bodies starts
+# reporting every global a function defaults.
+
+cachedir=/var/cache/sf-images
+
+build_one() {
+    export DIB_IMAGE_CACHE="file://${cachedir}/dib"
+    cachedir="$(mktemp -d)"
+    echo "${DIB_IMAGE_CACHE}"
+}
+
+build_one

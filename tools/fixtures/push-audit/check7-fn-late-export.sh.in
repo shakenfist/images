@@ -1,0 +1,15 @@
+#!/bin/bash
+
+# An export inside a function body whose value interpolates a name the
+# next line of the same body assigns. Inside a body the order of the
+# lines is the order of execution, so this is the #22 shape in the one
+# region an unindented scan never read, and the name is assigned
+# nowhere else in the file.
+
+build_one() {
+    export DIB_IMAGE_CACHE="file://${cachedir}/dib"
+    cachedir="$(mktemp -d)"
+    echo "${DIB_IMAGE_CACHE}"
+}
+
+build_one

@@ -43,8 +43,11 @@ jobs:
         run: rm -rf "${RUNNER_TEMP}/venv-lint"
 
   # The shell suites in tools/ guard argument parsing, release
-  # verification and the run summary. They take seconds and need only
-  # bash, git and python3, so a static runner will do.
+  # verification, the run summary and PUSH-AUDIT.md's own wave-1
+  # commands. They need bash, git, a GNU userland and a python3 that
+  # can import yaml, so a static runner will do; test-push-audit.sh
+  # asserts those three before it runs anything, so a runner missing
+  # one says so in a line rather than in twenty failures.
   unit-tests:
     name: Unit tests
     runs-on: [self-hosted, static]

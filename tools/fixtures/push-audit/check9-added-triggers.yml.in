@@ -1,0 +1,23 @@
+# Every trigger the diff grep must name, in one workflow, plus the two
+# shapes it must not name: workflow_dispatch, which is left out of the
+# pattern because dispatch is the trigger the runbook wants, and a key
+# whose name merely begins with a trigger's.
+name: Planted triggers
+on:
+  push:
+  pull_request:
+  pull_request_target:
+  workflow_run:
+    workflows: [x]
+  schedule:
+    - cron: '0 0 * * *'
+  issue_comment:
+  workflow_dispatch:
+  workflow_call:
+env:
+  workflow_callbacks: nope
+jobs:
+  noop:
+    runs-on: ubuntu-latest
+    steps:
+      - run: 'true'

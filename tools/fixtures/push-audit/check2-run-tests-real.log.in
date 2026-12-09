@@ -1,0 +1,230 @@
+=== test-build-arguments.sh
+PASS: the image list is taken
+PASS: several images quoted together
+PASS: a mistyped flag is refused
+PASS: a mistyped flag alone is not an image list
+PASS: a flag after the image list is refused
+PASS: several unquoted images are refused
+PASS: a publish with no target is refused
+PASS: --no-push with no target passes the check
+PASS: a publish with a target passes
+PASS: a target without a trailing slash gets one
+PASS: a bare host: is left alone
+PASS: a --no-push run keeps a target it was given
+PASS: --list-images needs no target
+PASS: the whole script refuses before it starts building
+PASS: the default list is printed
+
+15 passed, 0 failed
+=== test-build-dispatch.sh
+  ok    every guard label built its own output directory (34)
+  ok    ubuntu:16.04
+  ok    ubuntu:18.04
+  ok    ubuntu:20.04
+  ok    ubuntu:22.04
+  ok    ubuntu:24.04
+  ok    debian:8
+  ok    debian:9
+  ok    debian:10
+  ok    debian:11
+  ok    debian:12
+  ok    debian:13
+  ok    centos:7
+  ok    centos:8-stream
+  ok    centos:9-stream
+  ok    fedora:34
+  ok    fedora:38
+  ok    fedora:39
+  ok    fedora:40
+  ok    fedora:41
+  ok    fedora:42
+  ok    fedora:43
+  ok    fedora:44
+  ok    rocky:8
+  ok    rocky:9
+  ok    rocky:10
+  ok    debian-docker:11
+  ok    debian-docker:12
+  ok    debian-docker:13
+  ok    debian-gnome:11
+  ok    debian-gnome:12
+  ok    debian-gnome:13
+  ok    debian-xfce:11
+  ok    debian-xfce:12
+  ok    debian-xfce:13
+
+35 passed, 0 failed.
+=== test-build-failure-issue.sh
+PASS: file creates when none open
+PASS: file labels the issue per image
+PASS: file forces the per-image label create
+PASS: the label create names the image
+PASS: file comments when one is open
+PASS: file does not open a second issue
+PASS: resolve closes the open issue
+PASS: resolve with nothing open does nothing
+PASS: file wants an image and a run URL
+PASS: reconcile exits 0
+PASS: reconcile files the failed image
+PASS: reconcile files the cancelled image
+PASS: reconcile files the null-conclusion image
+PASS: reconcile files the image with no job
+PASS: reconcile closes the succeeded image
+PASS: reconcile does not file the succeeded image
+PASS: an empty image list reconciles nothing
+PASS: an unparseable image list reconciles nothing
+PASS: an unparseable jobs file fails loudly
+PASS: a jobs file that is not an object fails loudly
+PASS: a missing jobs file is an error
+PASS: reconcile wants three arguments
+PASS: a gh failure makes reconcile exit non-zero
+PASS: the image after a gh failure is still processed
+PASS: a full jobs page fails loudly
+PASS: an inflated total_count does not misfire
+PASS: a failed issue list makes reconcile exit non-zero
+PASS: a failed issue list files no duplicate
+
+28 passed, 0 failed
+=== test-check-image-freshness.sh
+PASS: every image fresh
+PASS: a stale image
+PASS: a missing image
+PASS: no Last-Modified is unreachable, not stale
+PASS: an unparsable Last-Modified is unreachable
+PASS: the other images are still reported
+PASS: an unreachable web host
+PASS: an unknown flag
+PASS: a bad threshold
+PASS: no build.sh beside it
+PASS: build.sh --list-images failing
+PASS: build.sh --list-images printing nothing
+PASS: an unbound variable is 3, not stale
+
+13 passed, 0 failed
+=== test-freshness-issue.sh
+PASS: stale images say not refreshed
+PASS: unreachable images say could not check
+PASS: unreachable images do not claim staleness
+PASS: a check that could not run says so
+PASS: a check that could not run blames no image
+PASS: an undocumented status says so
+PASS: the report is in the body
+PASS: an open issue is commented on
+PASS: the status is required
+PASS: resolve closes the open issue
+PASS: resolve with nothing open does nothing
+
+11 passed, 0 failed
+=== test-image-matrix.sh
+PASS: no list means build.sh's default list
+PASS: an empty list means build.sh's default list
+PASS: an explicit list is taken as it is
+PASS: an explicit list is split on any whitespace
+PASS: a retired image can be asked for
+PASS: a list that is only whitespace is refused
+PASS: an empty default list is refused
+PASS: a default list of only whitespace is refused
+PASS: a failing build.sh is reported, not turned into a list
+PASS: a bad character in the default list is refused
+PASS: a shell metacharacter is refused
+PASS: a semicolon is refused
+PASS: a path is refused
+PASS: a quote is refused
+PASS: a non-ASCII letter is refused
+PASS: a name that is a build.sh flag is refused
+PASS: --no-push as a name is refused
+PASS: a name starting with a single '-' is refused
+PASS: a flag among real names is refused
+PASS: several arguments are refused
+
+20 passed, 0 failed
+=== test-publish-credentials.sh
+PASS: a target with a newline in it is refused
+PASS: a target with a newline writes no key
+PASS: a target with a space in it is refused
+PASS: a target with no host is refused
+PASS: a target starting with '-' is refused
+PASS: a missing key is refused
+PASS: missing known hosts are refused
+PASS: a missing target is refused
+PASS: a key that does not parse is refused
+PASS: a key with a passphrase is refused
+PASS: a usable key is written, mode 600, with two GITHUB_ENV lines
+PASS: setup over readable files leaves them mode 600
+PASS: cleanup after setup removes both files and the directory
+PASS: cleanup with nothing set up succeeds
+PASS: cleanup with a failing shred still removes everything
+PASS: cleanup that cannot remove the credentials fails
+
+16 passed, 0 failed
+=== test-publish.sh
+PASS: one publish lands the image, its log and latest.qcow2
+PASS: latest.qcow2 is sent after the image, in its own rsync
+PASS: a failed image rsync sends no latest.qcow2
+PASS: a failed latest.qcow2 rsync fails the publish and keeps the old latest
+PASS: publish target '/x/y' becomes '/x/y/'
+PASS: publish target '/x/y/' becomes '/x/y/'
+PASS: publish target 'host:' becomes 'host:'
+PASS: publish target 'u@host:/p' becomes 'u@host:/p/'
+PASS: disk-image-create runs without the publishing variables
+PASS: nine images keep the newest seven, their logs and latest.qcow2
+PASS: a listing showing latest.qcow2's target still prunes to seven
+PASS: three images delete nothing
+PASS: a listing that yields nothing deletes nothing and warns
+PASS: a keep set missing the image just published deletes nothing
+PASS: a listing without latest.qcow2 deletes nothing
+PASS: a failed listing deletes nothing and warns
+PASS: a failed --delete rsync reports failure and warns
+
+17 passed, 0 failed
+=== test-run-summary.sh
+PASS: everything built
+PASS: one failed
+PASS: one never attempted
+PASS: nothing requested
+PASS: stopped by errexit
+PASS: a stopped run records each image as not attempted
+PASS: stopped in the preamble
+PASS: the preamble stop is named
+PASS: a failing summary is not written twice
+PASS: --no-push is recorded
+PASS: no Loki configured
+
+11 passed, 0 failed
+=== test-verify-release.sh
+Images we actually publish, all of which must pass:
+  ok    debian:12 built from bookworm
+  ok    ubuntu:22.04 built from jammy
+  ok    rocky:9 reporting a minor version
+  ok    centos:9-stream, suffix stripped
+
+The defect this element exists for:
+  ok    debian-docker:12 that is Debian 11
+
+Everything else that must fail rather than pass quietly:
+  ok    DIB built a different release
+  ok    no VERSION_ID to check against
+  ok    nothing said what to expect
+  ok    a major version must not match 10
+
+Every label in the default list derives a version:
+  ok    ubuntu:22.04           -> 22.04
+  ok    ubuntu:24.04           -> 24.04
+  ok    centos:9-stream        -> 9
+  ok    debian:12              -> 12
+  ok    debian-docker:12       -> 12
+  ok    debian-gnome:12        -> 12
+  ok    debian-xfce:12         -> 12
+  ok    debian:13              -> 13
+  ok    debian-docker:13       -> 13
+  ok    debian-gnome:13        -> 13
+  ok    debian-xfce:13         -> 13
+  ok    rocky:8                -> 8
+  ok    rocky:9                -> 9
+  ok    rocky:10               -> 10
+
+A label carrying no version is rejected rather than guessed at:
+  ok    debian                 -> <rejected>
+
+24 passed, 0 failed.
+All suites passed.

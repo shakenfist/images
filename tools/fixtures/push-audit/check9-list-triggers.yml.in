@@ -1,0 +1,12 @@
+# The sequence form of a trigger set, which reads the same as the
+# mapping once parsed and reaches the diff grep as a list item rather
+# than as a key.
+name: Planted list triggers
+on:
+  - workflow_call
+  - push
+jobs:
+  noop:
+    runs-on: ubuntu-latest
+    steps:
+      - run: 'true'

@@ -1,0 +1,13 @@
+# Four late assignments at the top level, which is the only input that
+# can tell a walk in file order from a walk in the interpreter's hash
+# order: with one finding per file both orders agree. The findings must
+# be reported in the order the assignments appear -- zulu, yankee,
+# xray, whisky.
+alpha="${zulu}/a"
+bravo="${yankee}/b"
+charlie="${xray}/c"
+delta="${whisky}/d"
+zulu=1
+yankee=2
+xray=3
+whisky=4

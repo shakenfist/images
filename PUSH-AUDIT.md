@@ -2334,8 +2334,15 @@ answer is to say so and stop rather than to pick a range.
 
 Review the diff for test coverage. The suites are the eleven
 `tools/test-*.sh`, driven by `tools/run-tests.sh`; all are plain
-bash, need only bash, git and python3, build their fixtures under
-a temporary directory, and run as a CI job of their own. Each
+bash, build their fixtures under a temporary directory, and run as
+a CI job of their own. Ten of them need only bash, git and python3.
+`tools/test-push-audit.sh` is the exception and needs GNU awk, GNU
+grep and a python3 that imports PyYAML: it asserts all three at
+startup and refuses to run without them, rather than skipping the
+cases that depend on them, because a skipped case is the silent
+pass this suite exists to prevent. Do not restate the older "all
+eleven need only bash, git and python3" -- it was true until the
+eleventh suite landed in 38400f8 (#66). Each
 extracts the region of `build.sh`, the element file or this
 runbook that it tests out of the shipped file at run time rather
 than carrying a copy, so that it tests what actually ships.

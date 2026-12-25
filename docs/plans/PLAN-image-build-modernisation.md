@@ -281,9 +281,11 @@ impossible and long enough to survive one bad night.
 ## Execution
 
 Phases are sections of this file rather than separate phase files,
-per `docs/plans/index.md`. The exception is Phase 2, which is large
-enough and spans 33fl, so it has its own file, as the template's note
-for this repository allows.
+per `docs/plans/index.md`. Two phases are exceptions and have their
+own file, as the template's note for this repository allows
+(`PLAN-TEMPLATE.md:82`): Phase 2, which is large enough and spans
+33fl, and Phase 8, which reads twenty landings through eighteen
+checks and four wave-2 briefs.
 
 | Phase | Merged | Status |
 |-------|--------|--------|
@@ -294,8 +296,8 @@ for this repository allows.
 | 4. Freshness watchdog | acccd2b (#5) | Complete |
 | 5. Repository standards | a75db0b (#20), 4151831 (#42), 77d8e76 (#43) | Complete |
 | 6. A pre-push audit runbook | a2fdcb6 (#61) | Complete |
-| 7. A regression test for the wave-1 commands | | In progress |
-| 8. Push audit | | Not started |
+| 7. A regression test for the wave-1 commands | 38400f8 (#66) | Complete |
+| 8. Push audit ([phase file](PLAN-image-build-modernisation-phase-08-push-audit.md)) | | In progress |
 
 Phases 1 and 4 are deliberately ordered before and independent of
 Phase 2. Both are worth having even if the mechanism question is
@@ -421,7 +423,7 @@ summary names only the broken image.
 
 ### Phase 2. Move the build mechanism
 
-Status: In progress
+Status: Complete
 Effort: high. Model: opus.
 Plan: [PLAN-image-build-modernisation-phase-02-move-the-build.md](PLAN-image-build-modernisation-phase-02-move-the-build.md)
 
@@ -464,7 +466,7 @@ operating system is pinned, publishing to sfyow.
 
 ### Phase 3. Failure files an issue
 
-Status: In progress
+Status: Complete
 Effort: medium. Model: sonnet. Planned at medium effort on
 2026-11-04, because the mechanism it needs already exists in this
 repository and this phase follows it rather than inventing one.
@@ -3234,7 +3236,7 @@ request. No re-review was requested.
 
 ### Phase 7. A regression test for the wave-1 commands
 
-Status: In progress
+Status: Complete
 Effort: high. Model: opus for 7a, 7b and 7c, which write and debug
 the harness and then change the runbook on what it proves; sonnet
 for 7d, which is a mode assertion and a documentation line. Review
@@ -3520,19 +3522,19 @@ failure is about.
 
 Each item is something to run.
 
-- [ ] `tools/test-push-audit.sh` exists, and `tools/run-tests.sh`
+- [x] `tools/test-push-audit.sh` exists, and `tools/run-tests.sh`
       reports eleven suites and passes.
-- [ ] The same suite passes under a shallow detached clone:
+- [x] The same suite passes under a shallow detached clone:
       `git clone --depth 1 file://$PWD` into a temporary directory,
       checkout the sha, run `tools/run-tests.sh`. This is the CI
       shape and it is the one that would hide an empty range.
-- [ ] CI has reported eleven suites passing on the pull request.
+- [x] CI has reported eleven suites passing on the pull request.
       A local pass is not this item.
-- [ ] The suite's extraction of each fenced wave-1 block from
+- [x] The suite's extraction of each fenced wave-1 block from
       `PUSH-AUDIT.md` is byte for byte
       `phase07-harvest/round14/blocks/block-0*.sh` for every block
       7c did not deliberately change, and the exceptions are named.
-- [ ] The final case count is stated, and every case names the check
+- [x] The final case count is stated, and every case names the check
       it exercises and whether it expects a finding or silence.
 - [ ] Each of D4's four rules is demonstrated by reverting it: a
       fixture commit outside the fixture directory is refused, an
@@ -3541,24 +3543,24 @@ Each item is something to run.
       counts as passing. The commit message shows each.
 - [ ] Every wave-1 command 7c changed is listed with the case that
       caught it and what the command did before.
-- [ ] `grep -c 'shared-block:' PUSH-AUDIT.md` is 10,
+- [x] `grep -c 'shared-block:' PUSH-AUDIT.md` is 10,
       `grep -c 'shared-block-end' PUSH-AUDIT.md` is 10, and each of
       the ten still diffs empty against its canonical file in
       `shakenfist/development`.
-- [ ] `grep -n ' -- .*--name-only\| -- .*--stat' PUSH-AUDIT.md`
+- [x] `grep -n ' -- .*--name-only\| -- .*--stat' PUSH-AUDIT.md`
       prints nothing, and
       `grep -c 'origin/master\|refs/heads/master' PUSH-AUDIT.md`
       is 0.
-- [ ] All eleven `elements/*/*.d/*` hooks are asserted `100755` from
+- [x] All eleven `elements/*/*.d/*` hooks are asserted `100755` from
       the index, and planting a `100644` in the fixture fails the
       case.
-- [ ] `pre-commit run --all-files` passes, including the pinned
+- [x] `pre-commit run --all-files` passes, including the pinned
       shellcheck over the new `tools/` script, and no whitespace hook
       changed a line inside an embedded shared block.
-- [ ] `wc -l AGENTS.md` is 24 or fewer, and any line added to it is
+- [x] `wc -l AGENTS.md` is 24 or fewer, and any line added to it is
       argued in the step report.
-- [ ] shakenfist/images#64 is closed from the pull request body.
-- [ ] Any check the harness showed to be misconceived rather than
+- [x] shakenfist/images#64 is closed from the pull request body.
+- [x] Any check the harness showed to be misconceived rather than
       merely wrong is recorded under *Execution notes* here, for
       Phase 8 to carry as a finding.
 
@@ -3814,9 +3816,65 @@ meet. Phase 3's row 3c carries the same phrase and is left as it
 stands, being the brief of a step that has already run; it was
 vacuous there too, which is how the wording reached this phase.
 
+**Close-out, 2026-12-25.** Phase 7 merged as 38400f8 (#66) on
+2026-12-09, sixteen days before this was written, and the status cells
+were not updated at the time. Closed out here, with four things the
+close-out found.
+
+* **Review round 2 was never triaged.** Two automated reviews ran on
+  #66: 2026-12-05T21:34Z and 2026-12-05T22:44Z. The only triage comment
+  is "Round 1", posted 22:35Z -- nine minutes before the second review
+  arrived -- so round 2's 2 document, 10 consider and 1 informational
+  items were never dispositioned, and the plan recorded only round 1.
+  Both document items are fixed in this close-out: the first is below;
+  the second is `docs/push-audit.md`, which now states that the suite
+  uses the system `python3` and system PyYAML in place of the
+  runbook's pinned venv, with the consequence that a break in those
+  pins is a wave-1 failure the suite does not catch. The ten consider
+  items are not addressed, deliberately: several are restructuring, and
+  this phase exists to leave the loop in which addressing a `consider`
+  item introduces the regression the next round finds. They are carried
+  to Phase 8's plan as inputs rather than silently dropped.
+* **The runbook misdescribed its own suites' dependencies, and wave 2
+  would have repeated it.** `PUSH-AUDIT.md`'s wave-2 test brief said
+  all eleven `tools/test-*.sh` "need only bash, git and python3".
+  `tools/test-push-audit.sh` asserts GNU awk, GNU grep and a `python3`
+  that imports PyYAML at startup and dies without them; the other ten
+  declare no such requirement. This is a false claim inside a brief
+  Phase 8 hands to a sub-agent, which would have stated the wrong
+  figure in an audit report, so it is corrected at source rather than
+  left for the audit to find.
+* **CI's green result rests on another repository.** The runner has GNU
+  awk only because Mach33Labs/33fl b20b97cf (#1465) added `gawk` to the
+  self-hosted runner image. Nothing here installs it. Recorded in
+  `docs/push-audit.md`, because a dependency that lives in another
+  repository's provisioning is exactly the kind that is invisible until
+  it moves. The two reverted lane commits in this phase's own range
+  (ce41598, 356abf1, 7eb9df0, reverted by a0f47cb) are that question
+  being asked and set aside.
+* **The final case count, and three criteria that are not met.** The
+  suite reports **72 assertions, 0 failed**, and `tools/run-tests.sh`
+  reports eleven suites and 262 checks. By check: 2 (8 assertions), 6
+  (2), 7 (18), 9 (8), 10 (18), element hooks (4), three structural or
+  census assertions, and 11 mutation kills. The suite has no case
+  counter -- its unit is the assertion -- so #66's "49 cases, 70
+  assertions" has no counterpart in the output and is not restated.
+  Every assertion names the check it exercises, and the eleven that
+  assert silence call `refute_signature`, so that criterion is now met.
+  Two criteria are left unticked because nothing evidences them: D4's
+  four rules each
+  demonstrated by reverting it, and the list of every wave-1 command 7c
+  changed with the case that caught it and what the command did before.
+  The second matters to Phase 8: forty-nine fix-level defects were
+  found in those commands across fourteen rounds, and without the list
+  there is no per-command record of which were weak, so Phase 8 cannot
+  weight its trust in a wave-1 command by its history. Carried to Phase
+  8 as a finding rather than back-filled here from a merged diff.
+
 ### Phase 8. Push audit
 
-Status: Not started
+Status: In progress
+Plan: [PLAN-image-build-modernisation-phase-08-push-audit.md](PLAN-image-build-modernisation-phase-08-push-audit.md)
 
 The audit was run on 2026-10-08 by the push audit phase of
 shakenfist/development's `PLAN-image-supply-chain.md`, over the
@@ -3877,8 +3935,12 @@ token -- and checks 4 and 9; 44fe26d (#63) pins twelve action
 references across six workflows, which is checks 9 and 10; and
 a2fdcb6 (#61) is Phase 6's own landing, documents only, read thin for
 false factual claims. The "plus whatever Phase 6 lands" this paragraph
-used to end with is now that sha, and Phase 7's landing joins it when
-it merges.
+used to end with is now that sha. **Phase 7's landing has since merged,
+as 38400f8 (#66) on 2026-12-09, and is code-bearing rather than thin:**
+it adds `tools/test-push-audit.sh` and its fixtures under
+`tools/fixtures/push-audit/`, and changes `tools/run-tests.sh`,
+`.github/workflows/ci.yml`, `PUSH-AUDIT.md` and `docs/push-audit.md`.
+That makes sixteen code-bearing landings.
 
 **What is deliberately excluded, stated 2026-12-06.** The enumeration
 leaves out the renovate and housekeeping merges -- #28, #30, #31,
@@ -3950,7 +4012,8 @@ over the final tree, and the diff greps and the whole of wave 2 run
 once per merge, because a hit has to be laid at the landing that
 introduced it. A spanning `<first>^1..<last>` is explicitly not a
 substitute: it carries every unrelated commit merged in between. At
-sixteen landings the per-merge half is four sub-agents each, which is
+sixteen code-bearing landings the per-merge half is four sub-agents
+each, which is
 past the point the runbook warns an audit gets truncated and reports
 clean, so how to batch wave 2 is a decision Phase 8's own plan has to
 make rather than inherit. Phase 7 exists because the commands that

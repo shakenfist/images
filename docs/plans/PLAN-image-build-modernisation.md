@@ -3877,6 +3877,30 @@ close-out found.
 Status: In progress
 Plan: [PLAN-image-build-modernisation-phase-08-push-audit.md](PLAN-image-build-modernisation-phase-08-push-audit.md)
 
+**Executed 2026-12-25 and 2026-12-26.** The audit ran by the split
+decisions D1 and D4 record: seventeen read-only sub-agents, wave 1's
+whole-tree checks once, its diff greps and wave 2d per batch, and
+wave 2a-2c once over the final tree. The result is in the phase file
+under *Audit result*, with a verdict for each of the eighteen checks,
+each finding laid at the commit that introduced it, verdicts for the
+shared block's five-item management checklist, and the D3 residual in
+D3's words.
+
+The phase stays `In progress` rather than reaching `Complete` here,
+and its `Merged` cell stays empty, which is what the
+`plan-push-audit-phase` block asks of a push-audit phase. One
+definition-of-done item is deliberately unmet: the findings pull
+request. There are findings to land, and which are fixed and which
+declined is the operator's call, because a declined finding is a
+written statement in the plan rather than a silence. That pull request
+is step 8h; it records this phase's merge commit and marks the plan
+`Complete`.
+
+Two findings of the audited class were introduced by this phase's own
+close-out commit, `f51f5fd`, and are recorded in the phase file rather
+than quietly repaired.
+
+
 The audit was run on 2026-10-08 by the push audit phase of
 shakenfist/development's `PLAN-image-supply-chain.md`, over the
 accumulated diff of #5, #6, #7, #8, #9 and #14, rather than by this

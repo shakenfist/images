@@ -287,31 +287,561 @@ read thin (#3, #4, #15, #21, #61), six cited to the interim run (#5-#9,
 which is the point: the range was wrong twice before because it was
 checked as a narrative rather than as arithmetic.
 
+## Audit result
+
+Run on 2026-12-25 and 2026-12-26 over `origin/develop...HEAD` with
+`AUDIT_RANGE` set in every shell, by the split D1 and D4 decided:
+wave 1's whole-tree checks once, its diff greps and wave 2d per batch,
+and wave 2a-2c once over the final tree. Seventeen sub-agents: one
+whole-tree reader, one range-selected reader, seven batch readers,
+three wave-2 readers and seven wave-2d security readers. Fifty merged
+pull requests were dispositioned -- sixteen code-bearing in batches
+A-G, five read thin, six cited only as interim states, twenty-three
+excluded (twenty-two housekeeping and #2 per D2).
+
+Nothing was fixed. Findings land in their own pull request, per the
+shared block.
+
+### The result in one paragraph
+
+The audit's own harness is the thing it found most wrong with. Of the
+twenty-odd findings below, the largest group is a single class: **a
+check or a test that reports clean because it read nothing, or a claim
+of coverage that the code does not provide.** Four findings are a
+comment or a document stating a guarantee that is demonstrably absent,
+one of them in a close-out commit written during this phase. Three
+wave-1 checks have a scope narrower than their own titles imply. The
+runbook was written to catch exactly this failure mode in the code it
+audits; it does not yet apply it to itself.
+
+### Wave 1: the eighteen checks
+
+| # | Verdict | Evidence |
+|---|---|---|
+| 1 | **FINDING** | `check-added-large-files` is inert without `--enforce-all`: with a 600 KB file present and `--all-files` it printed `(no files to check) Skipped`. Check 1's comment calls it "the only thing standing between this repository and a committed image". |
+| 2 | CLEAN, with a carried finding | 11 suites, 262 passed, 0 failed, rc 0. The total is hand-maintained; see D6 and the systemic finding. |
+| 3 | CLEAN | Silent, exit 0, read all 1,179 lines of `build.sh`. |
+| 4 | CLEAN | 20 shell files parsed over the union of 56 touched files, 0 failed, 31 skipped as non-shell. Run once per D4. |
+| 5 | **FINDING** | Reason-free `SC2016` suppressions: six in #22 (four reason-free, all test fixtures) and three live at `tools/test-publish.sh:270,:297,:301`. |
+| 6 | CLEAN at the tip, **and structurally unasserted** | 34 dispatch blocks parsed, control exited 1 as expected. No release mismatch today. But see the highest-severity finding: nothing runs check 6 against the real `build.sh`. |
+| 7 | CLEAN | Census only; 18 assertions in the suite. |
+| 8 | CLEAN | First four commands over the final tree; 8.4 printed the expected nine lines. |
+| 9 | CLEAN, **and blind** | 8 workflows parsed. The diff grep returned nothing on all three of batch F's ranges, including #53's four `branches:` rewrites and all five gate rewrites. See the harness findings. |
+| 10 | CLEAN, **and narrower than its title** | `GRANTED: report-build-failures is granted issues and runs no build code`. The parser reads one file; the repository has five `issues: write` grants. |
+| 11 | **FINDING** | Baseline says six `set -x` lines; the tree has seven. The extra is `tools/test-push-audit.sh:326`, from `ce41598`. |
+| 12 | Ran with its gap recorded, per D3 | `NO PATTERN FILE`; two built-in patterns ran. Step 8d supplemented it over full history: 237 commits, three hits. See the residual below. |
+| 13 | CLEAN | Pinned `zricethezav/gitleaks:v8.16.0@sha256:3a96a8a1…` container pulled, digest matched, 185 commits scanned, no leaks; the control found one. |
+| 14 | **FINDING** | Three files over the size rule, none pre-existing: `PUSH-AUDIT.md` 2,917, `tools/test-push-audit.sh` 1,527, `build.sh` 1,179. |
+| 15 | **FINDING** | One line over 120 characters, live at `tools/image-matrix.sh:69`. |
+| 16 | CLEAN | One accepted `# audit-ok: github-hosted-runner` in #40. |
+| 17 | CLEAN | Documentation touched in the range. |
+| 18 | CLEAN by vacuity, **and blind** | Read nothing on five of seven batches. Its token list omits `temp.qcow2`, the filename from the defect it exists to catch. |
+
+### Wave 2
+
+2a, 2b and 2c ran once over the final tree; 2d ran per batch. 2b's
+mutation testing was the single most informative step of the phase and
+is the source of the highest-severity finding.
+
+### Findings
+
+Each is laid at the commit that introduced it, or at the runbook where
+the defect is the runbook's own.
+
+**Highest. The two-year defect this plan exists to prevent is
+structurally unasserted.** `38400f8` (#66).
+`tools/test-push-audit.sh:1000-1016` runs check 6 against
+`new_fixture check6-release-mismatch` and asserts the *planted*
+MISMATCH strings. No invocation runs check 6 against the real
+`build.sh`. 2b's mutation testing executed all 34 dispatch sites and
+found the glued-space mutant caught 34/34 and the dropped-agent-arg
+31/31, but a wrong release, a wrong element, a wrong output filename
+and a whole deleted block each survived **0/34** -- that is, the
+`debian-gnome:12`-from-bullseye defect itself survives all 262 checks.
+The build-time control (`elements/verify-release`) is real and is why
+this is a coverage finding rather than a live defect, but no CI gate
+would catch a regression of it. 2b's recommendation, which this audit
+endorses: replace the unguarded 262 with a base-versus-HEAD per-suite
+comparison that reports any count that fell.
+
+**High. Fork pull requests execute pull-request-controlled code on a
+self-hosted runner, with no fork guard.** `a75db0b` (#20),
+`.github/workflows/ci.yml:7-59`. `:8` is `on: pull_request` with no
+`head.repo` condition; `:17` and `:53` are
+`runs-on: [self-hosted, static]`; `:39` runs `pre-commit run
+--all-files`, which executes hook repositories named in the pull
+request's own `.pre-commit-config.yaml`; `:62` runs
+`tools/run-tests.sh`, which globs and executes `tools/test-*.sh` from
+the pull request's tree. The only `if:` in the file is `always()`.
+This repository knows the risk and applied the guard elsewhere:
+`codeql-analysis.yml:110` carries
+`github.event.pull_request.head.repo.full_name == github.repository`,
+and its comment says "running a stranger's build there is the worse
+risk". `ci.yml` is the only workflow at the tip that reaches
+pull-request code on a self-hosted runner without it. Whether it is
+exploitable today turns on a repository setting that is not exported
+(see the low finding below), so this needs an operator check as well as
+a fix. The fix is that expression on two jobs.
+
+*Nothing owns this gap, which was checked before reporting it.*
+`PLAN-fork-guards.md:887` records that `images` "carries the guard",
+which is true of `codeql-analysis.yml` and was never a claim about
+`ci.yml`; the same passage records that `images` is "audited for
+`eol-distro` and `security-policy` only … so no criterion in this plan
+will ever read it", and `:897` that the fleet survey "omits `images`
+for that reason". So the fleet sweep will not reach `ci.yml`, and
+`plan-blockers` records nothing for `fork-guards` in this repository.
+
+**High, regression exposure. The `temp.qcow2` guard's protection is a
+comment.** `8a179b6` (#22). The guard at `build.sh:694-706` is correct
+on its own terms, and the relative-path coherence of `:702`, `:731`,
+`:757` and `:762` was verified. But `temp.qcow2` occurs nowhere in any
+test: no `tools/test-*.sh` mentions it, none exercises `build_one`'s
+guard, and check 18's token list omits it. The most severe finding of
+the 2026-10-08 audit -- the runbook's own canonical "publishes
+something wrong" shape -- is defended by prose alone, and any reorder
+of `build_one` reintroduces it with `shellcheck`, `bash -n` and
+`tools/run-tests.sh` all green.
+
+**Medium. GitHub secrets reach `disk-image-create` and every element
+hook, and the comment denying it is false.** `da7683b` (#23).
+`build.sh:730` strips `SF_IMAGES_PUBLISH_TARGET` and `RSYNC_RSH`;
+`image-build.yml:153,155` preserve those two plus `SF_IMAGES_LOKI_URL`
+and `SF_IMAGES_LOKI_TENANT`, both sourced from `secrets.*` at
+`:147-148`. The comment at `:725-726` claims the strip "keeps them out
+of the build and its log", which is false for the Loki pair.
+
+*Latent, not published -- and the margin is thinner than it looks.*
+Nothing under `elements/` references `SF_IMAGES_*` or `LOKI` (zero
+hits), and the only environment serialisation in diskimage-builder is
+`disk-image-create:28`, which exports `DIB_*` alone. But the common
+defence offered for this -- that `set -x` output escapes to the masked
+Actions log -- is **false**: `disk-image-create:216` is
+`exec 1> >( … outfilter.py … ) 2>&1`, so diskimage-builder merges its
+own stderr into stdout for the whole run, and `build.sh:731` pipes
+stdout into `tee`. Element hook traces do reach the published log.
+The only thing standing between the Loki pair and publication is that
+nothing currently prints it. The fix costs two tokens: both variables
+are read at `build.sh:190-191` and passed explicitly by
+`push_log_to_loki`, so `disk-image-create` never needs them.
+
+*Attribution: omission, not decision.* `099d210` took an automated
+review item whose wording named exactly the publish target and
+`RSYNC_RSH`, and the scrub inherited that scope; the same pull request
+had already added the Loki pair to `--preserve-env`. Its claim that
+"a sweep found nothing else that writes the environment into a
+published file" answers what prints, not what else is secret. No text
+anywhere argues the pair should stay.
+
+**Medium. Editing a fence in `PUSH-AUDIT.md` changes what CI executes,
+and nothing lints it.** `38400f8` (#66).
+`tools/test-push-audit.sh:237-258` extracts fences and `:472-484` runs
+them as `bash` under `tools/run-tests.sh` in `ci.yml`'s `unit-tests`
+job. Proved in a disposable clone: one line added inside check 2's body
+leaves a diff reading `PUSH-AUDIT.md | 1 +`, `tools/run-tests.sh` exits
+0 printing "All suites passed.", the suite prints 72 passed -- and the
+injected command runs five times. The inventory assertions constrain
+fence and check *structure* only; adding a fence or a check dies,
+editing one does not. `.pre-commit-config.yaml:26` scopes shellcheck to
+`^(tools/.*|build\.sh)$` and `identify` tags `PUSH-AUDIT.md` as
+markdown, so these are the only executed-in-CI shell lines in the
+repository that neither shellcheck nor `bash -n` reads, and no
+CODEOWNERS exists to compensate. This compounds with the fork-guard
+finding: that same unguarded job is the executor.
+
+**Medium. A documented guarantee the suite does not provide.**
+`b04af56` (#40). `tools/build-failure-issue.sh:208` keys on
+`'Build ' + image` and must match `image-build.yml:80`
+`name: Build ${{ matrix.image }}`; the coupling is duplicated with no
+guard, and `tools/test-build-failure-issue.sh` never reads the workflow
+at all. Its comment at `:10-11` nonetheless states that "a rename of
+the build job breaks this suite rather than quietly filing nothing".
+Renaming the job leaves all 262 checks green while every image is filed
+as a failure every night. Direction is safe -- never a false
+`resolve` -- but it floods the one reporting channel the plan says must
+stay trustworthy. Fix: have the suite parse `name:` out of the workflow.
+
+**Medium. A test comment claims this repository's worst historical
+defect and does not cover it.** `77d8e76` (#43).
+`tools/test-build-dispatch.sh:88-94` says the guard-label/output-label
+set diff "catches … the copy-paste slip that published Debian 11 under
+three Debian 12 names for two years". It does not: in that defect
+nothing disagreed with itself, as the master plan's own correction at
+`:4102-4111` records. The set diff compares only the directory
+component; the release assertion is merely non-empty-and-no-slash; the
+element list merely non-empty; the filename asserted only to end
+`.qcow2`. The cited defect passes every check in the suite. Fix the
+comment and point at `verify-release` as the real control; do not
+extend the test, since a table of expected release tuples would
+duplicate the table under test.
+
+**Medium. The run summary cannot record what was published.**
+`3423343` (#12). `build.sh:355-357` reports Requested, Stopped,
+Published, Built, Failed and Not attempted, but `Published` only ever
+says "nothing; --no-push was given". There is no per-image
+publish-or-announce record, so the one durable record of a run cannot
+distinguish "published and announced" from "published but not
+announced".
+
+**Medium. `build.sh` crossed the size rule during this plan.**
+`8a179b6` (#22). 467 lines at `07c5586`, 785 at #12, **1,003 at #22**,
+1,249 at #23, 1,270 at #27, 1,172 at #34, 1,179 at the tip. The
+crossing is #22's, not pre-existing, and no reason is stated anywhere.
+
+**Medium, documentation. A documented verification cannot work.**
+`docs/nightly-build.md:63-73` tells the reader to fetch
+`…/debian:13/latest.qcow2.log`, which cannot exist: `build.sh:769-770`
+and `:839` create and rsync only `latest.qcow2`, and logs ship under
+dated names. The documented `curl | grep` prints nothing, so the
+answer to "is my change live?" is a silent empty result.
+
+**Low. Keeper names from the far end decide what is deleted, without a
+containment guard.** `da7683b` (#23), `build.sh:916-924` and
+`:975-979`. The parser accepts any name matching `*.qcow2` with no `/`
+rejection and no `realpath` confinement, and the name is then used as
+`touch "${staging}/keep/${keeper}"`. A listed `../x.qcow2` would touch
+outside `keep/`, succeed, and leave the keep list silently missing that
+entry -- so the `--delete` rsync removes an image the arithmetic chose
+to keep. This is `path-traversal-review`'s exact shape and the guard it
+asks for is absent. Not reachable from anything in this repository:
+`rsync --list-only` never emits `../` and the far end is
+`rrsync`-restricted, so it needs a compromised publish host. It is
+listed low for reachability but it fails as *publishes something
+wrong*, which is the unrecoverable half. Fix: reject any listed name
+containing `/`.
+
+**Low. Interrupted uploads leave unreclaimable partials on the
+document root.** `da7683b` (#23), with frequency raised by `81b51e2`
+(#26); `build.sh:835` and the sweep at `:987-989`. Proved by
+experiment: mid-transfer the destination holds
+`.img-<date>.qcow2.XXXXXX`, dot-prefixed and mode 0600; after `kill -9`
+it remains; and the sweep can never delete it, because the dot-name
+matches neither `--include` and excluded files are protected from
+`--delete`. Each is up to ~1.9 GB on the document root the whole fleet
+boots from, with no alert. No delete decision is corrupted --
+`prune_published_in` correctly ignores it. Cheapest fix: have the sweep
+count the dot-prefixed entries it already sees in the listing and warn.
+
+**Low. The configuration export omits the two settings that decide the
+fork-guard finding.** `.github/exported-config/repository-settings.json`
+records fourteen merge and feature flags and nothing about Actions
+policy -- neither the fork-pull-request approval requirement nor
+`default_workflow_permissions` -- and `rulesets-summary.json` is `[]`.
+The export exists so the configuration is reviewable in-tree; on the
+one question a reviewer of a self-hosted CI repository most needs to
+ask, it is silent.
+
+**Low. `PLAN-TEMPLATE.md` describes a repository that no longer
+exists.** `:45-50` says `build.sh` runs from cron and that cron mails
+root -- no cron reference survives anywhere -- and `:27-28` says "There
+are no unit tests", against eleven suites and 262 cases.
+
+**Low, test harness.** `tools/test-push-audit.sh`: `fixture_guard`
+(`:403-421`) resolves with `pwd -P` and rejects anything outside
+`${WORK}`, but `new_fixture` (`:434-438`), `plant_script` (`:445-456`)
+and `plant` (`:572-580`) write with no guard, safe today only because
+every argument at every call site is a literal; and `expect_killed`
+(`:676-680`) counts `rc == 124` as a kill unconditionally while
+`assert_ran` (`:508-514`) counts the same status as a failure to
+measure, so a slow runner turns real cases red and mutant cases green.
+
+**Low, latent.** `build.sh:290-294`:
+`urllib.request.Request(os.environ['LOKI_URL'], …)` sits outside the
+`try`, so a URL with no scheme raises an uncaught `ValueError` printing
+the value verbatim; `|| true` swallows the status, not the output. It
+reaches the Actions log and cron mail, never `${output}.log`. Predates
+this plan (`bc576dd`) and is recorded as an issue, not a finding.
+
+### Systemic
+
+**At least five hand-maintained numeric baselines, of which one
+self-asserts.** Check 2's suite floor, check 11's `set -x` count, the
+`WANT_BLOCKS`/`WANT_CHECKS` inventory, the size thresholds and the
+dispatch-site count are each a number a human must remember to update;
+only check 2's floor is asserted by the suite itself. Two of this
+audit's findings are instances (check 11's six-versus-seven, and the
+suite total). This is the mechanism behind the audit's dominant class,
+and it is the one worth fixing structurally rather than finding by
+finding.
+
+**`tools/test-push-audit.sh` is a self-reporting file that nothing
+excludes.** Its `UNCOVERED` array carries one comment per uncovered
+check, and those comments are themselves matched by the checks they
+name: check 11's pattern fires on its own `set -x` comment line and
+check 16's on its own TODO line. Check 8's shape escapes only because
+`sudo-` has a hyphen where the pattern wants a space.
+
+### Self-findings
+
+Two defects of exactly the audited class were introduced by this
+phase's own close-out commit, `f51f5fd`, and are recorded rather than
+quietly fixed:
+
+1. It grew `PUSH-AUDIT.md` from 2,910 to 2,917 lines with no stated
+   reason, against the rule the file embeds at `:2209-2213` that a file
+   already over 1,500 lines may not grow without a reviewed baseline
+   edit.
+2. Its correction to the wave-2b dependency brief is **still false**.
+   It replaced "all eleven need only bash, git and python3" with "ten
+   of them need only bash, git and python3", but `tools/test-publish.sh`
+   needs `rsync`, `tools/test-check-image-freshness.sh` needs `curl`,
+   and `tools/test-publish-credentials.sh` needs `rsync` and
+   `ssh-keygen`. `tools/run-tests.sh:11` omits them too. The headline
+   claim was fixed and the remainder was not checked -- the same
+   incompleteness this audit keeps finding.
+
+### The residual from D3, in D3's words
+
+*A private hostname or IP address that entered in an excluded or
+pre-plan landing and was removed again before the tip.*
+
+Step 8d took the one mitigation available without operator input and
+ran check 12's two built-in patterns over the full history reachable
+from `HEAD`: 237 commits, three hits. One is a private hostname
+readable in public history at a pre-plan commit, in two blobs, removed
+from the tree by #15 and #6 and absent at the tip, and also present in
+that commit's message, which check 12 never reads. One is RFC1918 CIDR
+in a 2022 playbook, removed in 2022. Because the hostname entered
+before the plan, it is an issue to file rather than a finding, and it
+is an operator decision because the remedy is history rewriting on a
+public repository. The name itself appears nowhere in this record.
+
+That supplement closes the history half of the residual. What remains
+unread by anything is a private name the two built-in patterns do not
+match.
+
+### The union checks 4, 14 and 17 ran against
+
+Fifty-six files, the union of those touched by the sixteen
+code-bearing landings, each diffed against its own first parent. Twenty
+are shell by extension or shebang and were parsed by check 4 (0 failed);
+thirty-three are not shell; three no longer exist at the tip and are
+marked. Recomputed for this record rather than taken from the step
+report, and it agrees with it.
+
+* `AGENTS.md`
+* `ARCHITECTURE.md`
+* `build.sh`
+* `docs/build-host.md` -- absent at the tip
+* `docs/nightly-build.md`
+* `docs/plans/PLAN-image-build-modernisation.md`
+* `docs/plans/PLAN-image-build-modernisation-phase-02-move-the-build.md`
+* `docs/push-audit.md`
+* `elements/sf-agent/element-deps`
+* `.github/actionlint.yaml`
+* `.github/workflows/ci.yml`
+* `.github/workflows/codeql-analysis.yml`
+* `.github/workflows/export-repo-config.yml`
+* `.github/workflows/gitleaks.yml`
+* `.github/workflows/image-build.yml`
+* `.github/workflows/image-freshness.yml`
+* `.github/workflows/pr-re-review.yml`
+* `.github/workflows/pr-retest.yml`
+* `.github/workflows/renovate.yml` -- absent at the tip
+* `PLAN-TEMPLATE.md`
+* `.pre-commit-config.yaml`
+* `PUSH-AUDIT.md`
+* `README.md`
+* `renovate.json`
+* `tools/build-failure-issue.sh`
+* `tools/check-image-freshness.sh`
+* `tools/fixtures/push-audit/check2-run-tests-planted.log.in`
+* `tools/fixtures/push-audit/check2-run-tests-real.log.in`
+* `tools/fixtures/push-audit/check2-run-tests-short.log.in`
+* `tools/fixtures/push-audit/check2-run-tests-silent.log.in`
+* `tools/fixtures/push-audit/check7-fn-also-top-level.sh.in`
+* `tools/fixtures/push-audit/check7-fn-late-export.sh.in`
+* `tools/fixtures/push-audit/check7-late-export.sh.in`
+* `tools/fixtures/push-audit/check7-multi-finding.sh.in`
+* `tools/fixtures/push-audit/check7-spaced-opener.sh.in`
+* `tools/fixtures/push-audit/check7-unscoped-opener.sh.in`
+* `tools/fixtures/push-audit/check9-added-triggers.yml.in`
+* `tools/fixtures/push-audit/check9-list-triggers.yml.in`
+* `tools/fixtures/push-audit/check9-planted-triggers.diff.in`
+* `tools/fixtures/push-audit/mutations.txt`
+* `tools/fixtures/push-audit/substitutions.txt`
+* `tools/freshness-issue.sh`
+* `tools/image-matrix.sh`
+* `tools/publish-credentials.sh`
+* `tools/run-tests.sh`
+* `tools/test-build-arguments.sh`
+* `tools/test-build-dispatch.sh`
+* `tools/test-build-failure-issue.sh`
+* `tools/test-check-image-freshness.sh`
+* `tools/test-freshness-issue.sh`
+* `tools/test-image-matrix.sh`
+* `tools/test-publish-credentials.sh`
+* `tools/test-publish.sh`
+* `tools/test-push-audit.sh`
+* `tools/test-run-summary.sh`
+* `tools/test-self-update.sh` -- absent at the tip
+### D6's five carry-ins
+
+| Carry-in | Verdict |
+|---|---|
+| Check 2's hand-maintained suite total | **Confirmed rotting.** The real figures are 262 cases and 72 push-audit assertions, not the 260 and 70 recorded. Generalised into the systemic finding above. |
+| R3, the reach of `issues: write` | **Answered, and wider than the question assumed.** Scoped correctly to `report-build-failures` within `image-build.yml`, verified with the parser before and after #40 -- but the repository has five grants, two of them workflow-level. |
+| Why #53 is in range: the publish gate | **Confirmed in range, and the gate fails safe.** All five expressions moved consistently to `develop`; `git grep -nIi master -- .github/` returns nothing. Publishing something wrong would need the ref check removed *and* the environment policy widened -- two changes, one outside this repository. |
+| Round 2's ten untriaged `consider` items from #66 | **Dispositioned in the close-out**, which recorded the untriaged round, the runbook dependency correction and the `gawk` dependency. One of its corrections is itself a self-finding above. |
+| Phase 7's two unmet definition-of-done criteria | **Both remain unmet and both are now moot for trust.** The list of what each wave-1 command did before 7c changed it was the one bearing on how far this audit should trust a wave-1 command; this audit instead measured the commands directly, and found three blind (checks 9, 10, 18) and one inert (check 1), which is a stronger result than the list would have given. |
+
+### Where the audit found nothing
+
+Batches C, D, F and G produced no critical or high finding of their
+own, and the credential handling was clean everywhere it was read: the
+publishing key is written to `RUNNER_TEMP`, never passed as an
+argument, parse-checked with `ssh-keygen -y` before any build, used
+with `IdentitiesOnly`, `BatchMode`, `StrictHostKeyChecking=yes` and a
+pinned `UserKnownHostsFile`, and shredded under `if: always()`. The
+trigger surface is `workflow_dispatch` only on `image-build.yml` across
+every landing that touched it, with no `pull_request_target` anywhere
+in the repository at any point in the range. Suppressions in batch E
+were verified empirically, by deleting each directive and re-running
+pinned shellcheck, and only the suppressed code reappeared. Twelve
+action pins were verified upstream. The two-rsync ordering, the
+`--existing --ignore-existing` no-send property and the keep-set clamp
+are correct. `#34` removed a root-run `git pull` and `exec` that ran
+before the build, which was a path where the code that publishes is not
+the code that was dispatched; that is a security improvement.
+
+### The shared block's five-item management checklist
+
+The block requires a verdict on each, applied to the recorded ranges.
+
+1. **Every recorded landing takes one of the forms the block allows.**
+   All sixteen code-bearing landings are merge commits with two parents,
+   each diffed against its first parent; no step used a spanning range,
+   and D5 forbade one. The five thin reads are stated as such. Seven of
+   the sixteen (#22, #18, #24, #26, #53, #62, #63) belong to no numbered
+   phase, so the Execution table's `Merged` column neither does nor can
+   record them; that is this phase's answer for those seven, and it is
+   why the enumeration in the master plan rather than the table is the
+   authority on what was audited.
+2. **What runs unattended, and whether it reports its own failure.**
+   The nightly build reports through `report-build-failures`, and
+   `tools/check-image-freshness.sh` is the independent watchdog behind
+   it. But `report-build-failures` is **terminal in the job graph** --
+   `needs: [list, build]`, and no job needs it -- so any breakage in the
+   reporter itself goes unreported rather than mis-published, and the
+   freshness watchdog is the only backstop. Two named gaps: a bad image
+   list exits 0 and files nothing by deliberate design, and the
+   job-name coupling finding above would flood the channel rather than
+   silence it. The self-update that ran unattended was removed by #34.
+3. **No secret or token entered, and no private name entered a more
+   public repository.** Gitleaks over 185 commits with the pinned
+   container found nothing; the control found its planted leak. One
+   private hostname is readable in public history, but it entered
+   before this plan and is recorded as an operator decision, not a
+   finding. The Loki pair reaches the build environment but is not
+   printed; that is the medium finding above.
+4. **What was removed or renamed has no consumer left.** Checked by
+   `git grep -nI <token> -- . ':!docs/plans/'` for each, all returning
+   zero: `build-host.md`, `renovate.yml`, `test-self-update.sh`,
+   `self_update`, `SF_IMAGES_SELF_UPDATED`, `no-self-update`,
+   `RENOVATE_TOKEN` and `RENOVATE_BASE_DIR`. `docs/build-host.md`'s
+   content survives at `docs/nightly-build.md:94-95` and `:174-181` and
+   as comments at `build.sh:601-617`. The `RENOVATE_TOKEN` repository
+   secret has zero consumers in the tree and is an operator item below.
+5. **A broken change fails closed.** Answered per batch, and the answer
+   is yes in every path read but one. Within `build.sh` the publish
+   gate is complete: `publish_image` and `prune_published` are called
+   only from `build_one:779-789` under `do_not_push == 0`;
+   `do_not_push` is assigned only at `:71` and `:104`; `publish_target`
+   only at `:162` and `:176`; and the gate at `:162-178` is
+   unconditional top-level code reached before any build. Two
+   independent guards exit 2 on an empty publishing environment. A
+   mis-edited gate yields a `--no-push` build or a loud pre-build
+   failure, never a wrong publish. The interrupted-upload cases were
+   proved by experiment to leave no file under a final name. **The one
+   exception** is the seconds-wide window between the image rsync and
+   the `latest.qcow2` rsync, which publishes something *right but
+   unannounced*: it costs one of seven keep slots and leaves `latest`
+   one night stale, and two readers independently reached the same
+   warn-only fix. The unrecoverable direction is reached only by the
+   far-end keeper-name finding, which needs a compromised publish host.
+
+### Corrections this audit owes the runbook
+
+Recorded here rather than edited into `PUSH-AUDIT.md`, because changing
+the runbook mid-audit would invalidate Phase 7's extraction-equality
+guarantee. All belong in the findings pull request.
+
+1. **The split needs D4's third category**, range-selected and
+   tip-evaluated, for checks 4, 14 and 17.
+2. **Check 18's token list must include `temp.qcow2`**, which currently
+   appears once in the whole runbook, inside 2d's brief.
+3. **Check 9 needs a branch-semantics assertion.** Nothing in the
+   repository checks it: not wave 1, not actionlint, not CodeQL. The
+   closing direction -- a gate narrowed off the nightly's branch --
+   produces a green, silent run, because `environment` evaluates to the
+   empty string so no protection rule fires. The only detector left is
+   the 72-hour freshness watchdog, which reports "stale" rather than
+   "the gate is wrong". Assert that the five gate expressions name one
+   branch and that it equals
+   `git symbolic-ref refs/remotes/origin/HEAD`.
+4. **Check 10's title should match its parser's scope**, or the parser
+   should read every workflow.
+5. **Check 1 should run `check-added-large-files` with
+   `--enforce-all`**, or stop describing it as a guard.
+6. **Wave 2b's dependency brief is still wrong** after this phase's
+   correction; see the second self-finding.
+7. **A note that editing a covered fence executes shell on a
+   self-hosted runner**, and that this is why the `unit-tests` job must
+   never gain a secret or a write token.
+
+### Pre-existing, to file as issues rather than findings
+
+The private hostname in public history (operator decision, above); the
+`Request()`-outside-`try` value leak; `build.sh:737` and `:752` failing
+open on a missing log, where `[ "" -lt 1 ]` exits 2 and the
+success-marker assertion is skipped; the unanchored `grep -c "$label"`
+dispatch match, where `.` is a regex metacharacter and a short label is
+a prefix match, bounded today by `image-matrix.sh`'s character-set
+validation on the CI path only; four third-party pre-commit hook
+repositories pinned to mutable tags while actions are pinned to
+digests; and `ARCHITECTURE.md:13-14` and `image-freshness.yml:15-17`
+carrying stale descriptions.
+
+A reported dangling pointer in `renovate.json` was **not** confirmed and
+is not filed: at the tip the file is four lines extending
+`local>shakenfist/development:renovate-fleet`, with no `prBodyNotes` and
+no reference to the workflow #62 deleted. The step that reported it was
+reasoning about the pre-#62 state.
+
+The five first-party `@main` action references are **not** filed: the
+fleet's `renovate-fleet.json` sets `pinDigests: false` for
+`shakenfist/**` deliberately, justified by a branch ruleset requiring
+review. The control exists outside this worktree.
+
 ## Verification and definition of done
 
 Each item is something to run or to point at.
 
-- [ ] All eighteen checks in `PUSH-AUDIT.md` have a verdict in this
+- [x] All eighteen checks in `PUSH-AUDIT.md` have a verdict in this
       file, or a sentence saying why the check does not apply.
-- [ ] The sum in R5 still holds: `gh pr list --state merged` returns
+- [x] The sum in R5 still holds: `gh pr list --state merged` returns
       fifty, and each is in exactly one category.
-- [ ] Every finding names the sha it is laid at, and no finding cites a
+- [x] Every finding names the sha it is laid at, and no finding cites a
       spanning range.
-- [ ] Checks 4, 14 and 17 report against the union of touched files,
+- [x] Checks 4, 14 and 17 report against the union of touched files,
       and the union is printed in this file.
-- [ ] Check 12's `NO PATTERN FILE` line is quoted in the report, and
+- [x] Check 12's `NO PATTERN FILE` line is quoted in the report, and
       the D3 residual is stated in D3's words rather than as "a gap was
       recorded".
-- [ ] The 8d supplement is reported and is labelled a supplement.
-- [ ] Each of D6's five carry-ins has a verdict.
-- [ ] Where the audit found nothing, that is stated in one sentence.
-- [ ] `pre-commit run --all-files` passes and `tools/run-tests.sh`
+- [x] The 8d supplement is reported and is labelled a supplement.
+- [x] Each of D6's five carry-ins has a verdict.
+- [x] Where the audit found nothing, that is stated in one sentence.
+- [x] `pre-commit run --all-files` passes and `tools/run-tests.sh`
       reports eleven suites passing, unchanged by this phase.
-- [ ] `PUSH-AUDIT.md` is byte-identical to its state at 38400f8, except
+- [x] `PUSH-AUDIT.md` is byte-identical to its state at 38400f8, except
       for the dependency correction made in this phase's close-out
       commit.
 - [ ] The findings pull request is open or the plan says, in writing,
-      that there are no findings to land.
+      that there are no findings to land. **Not met, and deliberately
+      so:** there are findings to land, and step 8h is gated on the
+      operator choosing which are fixed and which declined, because a
+      declined finding is a written statement in this file rather than
+      a silence. This item is met by 8h, not by this pull request.
 
 ## Back brief
 

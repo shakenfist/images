@@ -3877,8 +3877,8 @@ close-out found.
 Status: In progress
 Plan: [PLAN-image-build-modernisation-phase-08-push-audit.md](PLAN-image-build-modernisation-phase-08-push-audit.md)
 
-**Executed 2026-12-25 and 2026-12-26.** The audit ran by the split
-decisions D1 and D4 record: seventeen read-only sub-agents, wave 1's
+**Executed 2026-12-25.** The audit ran by the split
+decisions D1 and D4 record: twenty read-only sub-agents, wave 1's
 whole-tree checks once, its diff greps and wave 2d per batch, and
 wave 2a-2c once over the final tree. The result is in the phase file
 under *Audit result*, with a verdict for each of the eighteen checks,

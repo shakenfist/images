@@ -244,7 +244,7 @@ audit should trust a wave-1 command.
 | 8b | medium | sonnet | none | Run checks 4, 14 and 17 once over the union of files touched across the whole range, per D4. Build the union with `git diff --name-only <sha>^1 <sha>` for each of the sixteen code-bearing shas in D5, concatenated and deduplicated; put every flag before `--`. Then evaluate each check against those paths **at the tip**, not at the landing. Report the union itself as well as the verdicts, so the next reader can check the file set. |
 | 8c | high | opus | none | Run wave 1's per-merge diff greps for one batch of D5: checks 5, 8's diff commands, 11, 12, 15, 16, 18, and the second command of each of 9, 10 and 11. Diff each landing against its own first parent, never a spanning range (`PUSH-AUDIT.md:98-103` says why). Every finding names the sha. Check 12 will print `NO PATTERN FILE`; record that line rather than treating it as a pass. Seven runs, one per batch. |
 | 8d | medium | sonnet | none | The D3 supplement, not a runbook command: run check 12's two built-in patterns (`PUSH-AUDIT.md:1756-1757`) over the full history reachable from `HEAD` rather than over a range, and report hits with the commit that introduced each. Label the result a supplement in the report; it does not make check 12 pass. |
-| 8e | high | sonnet | none | Wave 2's briefs 2a, 2b and 2c as written at `PUSH-AUDIT.md:2089`, `:2321` and `:2445`, run once over the final tree with the whole range available, per D1. Substitute `<RANGE>` before handing over -- the brief says to stop if the placeholder is still present. Note for 2b that the runbook's statement of the suites' dependencies was corrected on 2026-12-25: ten need only bash, git and python3, and `tools/test-push-audit.sh` needs GNU awk, GNU grep and PyYAML. Three runs, one per brief. |
+| 8e | high | sonnet | none | Wave 2's briefs 2a, 2b and 2c as written at `PUSH-AUDIT.md:2089`, `:2321` and `:2445`, run once over the final tree with the whole range available, per D1. Substitute `<RANGE>` before handing over -- the brief says to stop if the placeholder is still present. Note for 2b that the runbook's statement of the suites' dependencies was corrected on 2026-12-25: the suites between them also need rsync, curl, ssh-keygen, GNU awk, GNU grep and PyYAML, and `tools/test-push-audit.sh` asserts its own at startup. Three runs, one per brief. |
 | 8f | high | opus | none | Wave 2's brief 2d (security and publishing, `PUSH-AUDIT.md:2616`) for one batch of D5, per D1. This is the brief that runs per batch, because a secret, a private hostname or an `issues: write` granted and withdrawn is absent from the tip and visible only in a diff. Carry R3 (`:635-637`) into the batches that touch workflow permissions. Answer the runbook's own question for this repository: does a broken change publish nothing, or publish something wrong? Seven runs, one per batch. |
 | 8g | high | opus | none | Triage everything 8a-8f returned. Every one of the eighteen checks gets a verdict or a sentence saying why it does not apply; every finding gets a severity and the sha it is laid at; the D3 residual is stated in D3's words. Give the five D6 carry-ins a verdict each. Write the result into this file under *Audit result*, and record in one sentence where the audit found nothing -- the shared block says that is a real result. Do not fix anything. |
 | 8h | medium | sonnet | worktree | Only after 8g is reviewed. Open the findings pull request, separate from this phase's, per `PLAN-TEMPLATE.md:224-227`. One commit per finding. A finding declined rather than fixed says why, in the plan, where the next reader finds it. |
@@ -289,12 +289,13 @@ checked as a narrative rather than as arithmetic.
 
 ## Audit result
 
-Run on 2026-12-25 and 2026-12-26 over `origin/develop...HEAD` with
+Run on 2026-12-25 over `origin/develop...HEAD` with
 `AUDIT_RANGE` set in every shell, by the split D1 and D4 decided:
 wave 1's whole-tree checks once, its diff greps and wave 2d per batch,
-and wave 2a-2c once over the final tree. Seventeen sub-agents: one
-whole-tree reader, one range-selected reader, seven batch readers,
-three wave-2 readers and seven wave-2d security readers. Fifty merged
+and wave 2a-2c once over the final tree. Twenty read-only sub-agents,
+plus the 8g triage: one whole-tree reader (8a), one range-selected
+reader (8b), seven batch readers (8c), the supplement reader (8d),
+three wave-2 readers (8e) and seven wave-2d security readers (8f). Fifty merged
 pull requests were dispositioned -- sixteen code-bearing in batches
 A-G, five read thin, six cited only as interim states, twenty-three
 excluded (twenty-two housekeeping and #2 per D2).
@@ -321,7 +322,7 @@ audits; it does not yet apply it to itself.
 | 1 | **FINDING** | `check-added-large-files` is inert without `--enforce-all`: with a 600 KB file present and `--all-files` it printed `(no files to check) Skipped`. Check 1's comment calls it "the only thing standing between this repository and a committed image". |
 | 2 | CLEAN, with a carried finding | 11 suites, 262 passed, 0 failed, rc 0. The total is hand-maintained; see D6 and the systemic finding. |
 | 3 | CLEAN | Silent, exit 0, read all 1,179 lines of `build.sh`. |
-| 4 | CLEAN | 20 shell files parsed over the union of 56 touched files, 0 failed, 31 skipped as non-shell. Run once per D4. |
+| 4 | CLEAN | 20 shell files parsed over the union of 56 touched files, 0 failed, 33 skipped as non-shell, 3 absent at the tip. Run once per D4. |
 | 5 | **FINDING** | Reason-free `SC2016` suppressions: six in #22 (four reason-free, all test fixtures) and three live at `tools/test-publish.sh:270,:297,:301`. |
 | 6 | CLEAN at the tip, **and structurally unasserted** | 34 dispatch blocks parsed, control exited 1 as expected. No release mismatch today. But see the highest-severity finding: nothing runs check 6 against the real `build.sh`. |
 | 7 | CLEAN | Census only; 18 assertions in the suite. |
@@ -332,7 +333,7 @@ audits; it does not yet apply it to itself.
 | 12 | Ran with its gap recorded, per D3 | `NO PATTERN FILE`; two built-in patterns ran. Step 8d supplemented it over full history: 237 commits, three hits. See the residual below. |
 | 13 | CLEAN | Pinned `zricethezav/gitleaks:v8.16.0@sha256:3a96a8a1…` container pulled, digest matched, 185 commits scanned, no leaks; the control found one. |
 | 14 | **FINDING** | Three files over the size rule, none pre-existing: `PUSH-AUDIT.md` 2,917, `tools/test-push-audit.sh` 1,527, `build.sh` 1,179. |
-| 15 | **FINDING** | One line over 120 characters, live at `tools/image-matrix.sh:69`. |
+| 15 | **FINDING** | Six lines over 120 characters at the tip, all in `tools/`: `image-matrix.sh:69`, `test-build-failure-issue.sh:261`, `test-push-audit.sh:536`, `:580`, `:1014` and `:1166`. The first run reported only the first; the other five were found when the verdict was cross-checked against the tip. |
 | 16 | CLEAN | One accepted `# audit-ok: github-hosted-runner` in #40. |
 | 17 | CLEAN | Documentation touched in the range. |
 | 18 | CLEAN by vacuity, **and blind** | Read nothing on five of seven batches. Its token list omits `temp.qcow2`, the filename from the defect it exists to catch. |
@@ -364,7 +365,7 @@ would catch a regression of it. 2b's recommendation, which this audit
 endorses: replace the unguarded 262 with a base-versus-HEAD per-suite
 comparison that reports any count that fell.
 
-**High. Fork pull requests execute pull-request-controlled code on a
+(Issue #83.) **High. Fork pull requests execute pull-request-controlled code on a
 self-hosted runner, with no fork guard.** `a75db0b` (#20),
 `.github/workflows/ci.yml:7-59`. `:8` is `on: pull_request` with no
 `head.repo` condition; `:17` and `:53` are
@@ -403,7 +404,7 @@ something wrong" shape -- is defended by prose alone, and any reorder
 of `build_one` reintroduces it with `shellcheck`, `bash -n` and
 `tools/run-tests.sh` all green.
 
-**Medium. GitHub secrets reach `disk-image-create` and every element
+(Issue #84.) **Medium. GitHub secrets reach `disk-image-create` and every element
 hook, and the comment denying it is false.** `da7683b` (#23).
 `build.sh:730` strips `SF_IMAGES_PUBLISH_TARGET` and `RSYNC_RSH`;
 `image-build.yml:153,155` preserve those two plus `SF_IMAGES_LOKI_URL`
@@ -433,7 +434,7 @@ had already added the Loki pair to `--preserve-env`. Its claim that
 published file" answers what prints, not what else is secret. No text
 anywhere argues the pair should stay.
 
-**Medium. Editing a fence in `PUSH-AUDIT.md` changes what CI executes,
+(Issue #85.) **Medium. Editing a fence in `PUSH-AUDIT.md` changes what CI executes,
 and nothing lints it.** `38400f8` (#66).
 `tools/test-push-audit.sh:237-258` extracts fences and `:472-484` runs
 them as `bash` under `tools/run-tests.sh` in `ci.yml`'s `unit-tests`
@@ -586,9 +587,10 @@ quietly fixed:
    of them need only bash, git and python3", but `tools/test-publish.sh`
    needs `rsync`, `tools/test-check-image-freshness.sh` needs `curl`,
    and `tools/test-publish-credentials.sh` needs `rsync` and
-   `ssh-keygen`. `tools/run-tests.sh:11` omits them too. The headline
+   `ssh-keygen`. `tools/run-tests.sh` omitted them too. The headline
    claim was fixed and the remainder was not checked -- the same
-   incompleteness this audit keeps finding.
+   incompleteness this audit keeps finding. Corrected in this pull
+   request: the brief and `tools/run-tests.sh` now name the tools.
 
 ### The residual from D3, in D3's words
 

@@ -8,10 +8,11 @@
 # changing build.sh or an element. A glob rather than a list, so a new
 # suite is run without anyone remembering to add it here.
 #
-# Most need only bash, git and python3. test-push-audit.sh runs
-# PUSH-AUDIT.md's own commands, which assume a GNU userland, so it
-# also needs GNU awk, GNU grep and a python3 that can import yaml; it
-# asserts all three before running anything and says what to install.
+# Beyond bash, git and python3, the suites between them need rsync,
+# curl, ssh-keygen and PyYAML. test-push-audit.sh runs PUSH-AUDIT.md's
+# own commands, which assume a GNU userland, so it also needs GNU awk
+# and GNU grep; it asserts what it needs before running anything and
+# says what to install.
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

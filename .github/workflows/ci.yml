@@ -14,6 +14,9 @@ permissions:
 jobs:
   lint:
     name: Lint
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, static]
     timeout-minutes: 15
     concurrency:
@@ -50,6 +53,9 @@ jobs:
   # one says so in a line rather than in twenty failures.
   unit-tests:
     name: Unit tests
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, static]
     timeout-minutes: 15
     concurrency:
@@ -61,6 +67,9 @@ jobs:
       - name: Run the tools/ test suites
         run: tools/run-tests.sh
 
+  # Fork pull requests skip both jobs above: they run on a self-hosted
+  # runner and execute code from the pull request's own tree.
+  #
   # The automatic review, gated on lint and tests passing: a job that is skipped
   # because a dependency failed never starts the reusable workflow, so
   # the needs list is the CI-passed gate. The reusable workflow skips

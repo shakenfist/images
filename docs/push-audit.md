@@ -83,3 +83,19 @@ before it runs anything, and dies naming what to install -- because a
 missing precondition is not a finding about the runbook, and without
 the guard a non-GNU `awk` fails somewhere in the middle and names the
 runbook rather than the host.
+
+It uses the system `python3` and the system PyYAML, not the virtualenv
+the runbook builds for checks 3, 9 and 10. That venv pins
+`shellcheck-py` and `pyyaml` and needs PyPI; the suite needs neither
+network nor pinning, because it asserts what a check *reports* on a
+planted input rather than what a particular parser version accepts. The
+consequence is that the suite does not exercise the venv setup, so a
+break in those pins is a wave-1 failure the suite will not catch.
+
+CI's runner has GNU `awk` only because the fleet provisions it:
+Mach33Labs/33fl b20b97cf (#1465) added `gawk` to the self-hosted runner
+image. Nothing in this repository installs it, so the suite's green CI
+result depends on a change in another repository -- which is why the
+guard above names the host, and why moving these tests to a runner
+outside that image will fail at the assertion rather than midway
+through a case.

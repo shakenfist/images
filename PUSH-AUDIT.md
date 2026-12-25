@@ -2334,8 +2334,10 @@ answer is to say so and stop rather than to pick a range.
 
 Review the diff for test coverage. The suites are the eleven
 `tools/test-*.sh`, driven by `tools/run-tests.sh`; all are plain
-bash, need only bash, git and python3, build their fixtures under
-a temporary directory, and run as a CI job of their own. Each
+bash, build their fixtures under a temporary directory and run as
+a CI job of their own. Between them they also need rsync, curl,
+ssh-keygen, GNU awk and grep and PyYAML; `tools/test-push-audit.sh`
+asserts its own at startup. Each
 extracts the region of `build.sh`, the element file or this
 runbook that it tests out of the shipped file at run time rather
 than carrying a copy, so that it tests what actually ships.

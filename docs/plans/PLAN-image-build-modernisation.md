@@ -3260,7 +3260,8 @@ class the runbook is organised around, and it is the one a
 reviewer is worst at seeing, because a command that prints
 nothing looks the same whether it found nothing or read nothing.
 
-Phase 8 runs these commands for real, over sixteen landings, and
+Phase 8 runs these commands for real, over sixteen code-bearing
+landings and five read thin, and
 publishes a verdict on two years of this repository's work. The
 defect rate above is the rate at which a hand-checked command is
 wrong, so the audit Phase 8 produces is only as trustworthy as
@@ -3895,9 +3896,11 @@ quietly. #16 is resolved in one pull request:
 * the freshness watchdog's check step no longer depends on the
   step's shell having no `pipefail`, and its issue no longer calls an
   unreachable image stale;
-* a run without `SF_IMAGES_LOKI_URL` says so, `docs/build-host.md`
-  documents both variables, and the manual build documents passing
-  them through `sudo` and gains `--no-push`.
+* a run without `SF_IMAGES_LOKI_URL` says so, both variables are
+  documented, and the manual build documents passing them through
+  `sudo` and gains `--no-push`. (That documentation was
+  `docs/build-host.md` when #22 landed. #27 removed that file; the
+  content is now `docs/nightly-build.md:94-95` and `:174-181`.)
 
 The one finding not fixed in code is that GitHub disables a
 scheduled workflow after 60 days without a commit; it is recorded
@@ -3942,29 +3945,66 @@ it adds `tools/test-push-audit.sh` and its fixtures under
 `.github/workflows/ci.yml`, `PUSH-AUDIT.md` and `docs/push-audit.md`.
 That makes sixteen code-bearing landings.
 
+**Two landings were in no category at all, found 2026-12-25 by Phase
+8's survey.** Reconciling all fifty merged pull requests against this
+section's four categories -- enumerated, read thin, cited to the
+interim run, deliberately excluded -- left exactly two unaccounted, and
+both are now dispositioned in Phase 8's plan under its D2.
+
+* **#2 (07c5586)** changes `build.sh` by 96 lines, adds
+  `tools/check-block-device-config.sh` and adds
+  `block-device-compat.yaml`. It merged at 06:23Z on 2026-09-12,
+  before #3 bootstrapped this plan at 11:12Z the same day, so it is
+  prior work rather than the plan's work and is **excluded** -- but
+  explicitly, because it is the only unenumerated landing that touches
+  `build.sh` or `tools/` at all, and so is the one counter-example to
+  the safety argument below.
+* **#15 (13d3b34)** is `README.md` only and is the interim run's own
+  remediation, the pull request that removed a deployment name from a
+  public repository. Nothing audited its diff. It joins #3, #4, #21 and
+  #61 as **read thin**.
+
 **What is deliberately excluded, stated 2026-12-06.** The enumeration
 leaves out the renovate and housekeeping merges -- #28, #30, #31,
 #35-#39, #44, #46, #47, #49, #51, #54-#56, #59 and #60, each a
 one-line bump of a file #62 later deleted; #29 and #52, which bump the
 skillsaw rev; #32 and #33, which pin Renovate's node. None is this
 plan's work, and none touches `build.sh`, `elements/` or `tools/`.
-This is a decision rather than an oversight, and the reason it is safe
-is that the checks which would catch anything they did are the ones
-the runbook runs over the final tree rather than per range, so they
-read those landings' effects whether or not the landings are
-enumerated. Stated here because an audit that silently drops
-seventeen landings is indistinguishable from one that forgot
-them.
+This is a decision rather than an oversight. Stated here because an
+audit that silently drops **twenty-two** landings is indistinguishable
+from one that forgot them. (This paragraph said "seventeen" until
+2026-12-25, while the list it gives has always held twenty-two:
+eighteen renovate bumps, two skillsaw bumps and two node pins. The
+list was right and the sentence counting it was wrong.)
+
+**The safety argument, corrected 2026-12-25.** This paragraph used to
+say the exclusion was safe because the checks that would catch anything
+those landings did all run over the final tree. That is only partly
+true: checks 4, 5, 12, 14-18 and the diff commands of 9, 10 and 11 are
+range-driven and never read an excluded range. What rescues the
+exclusion is narrower and worth stating exactly, because check 12 --
+private hostnames and IP addresses, in a public repository -- is
+diff-only. Secrets in those landings are still covered, because check
+13 reads the history reachable from `HEAD` rather than a diff.
+Surviving content is still covered, because the whole-tree checks read
+the tip. What is read by nothing is a private hostname or IP address
+that entered in an excluded landing and was removed again before the
+tip. Phase 8's plan carries that residual as its sharpest stated gap
+and takes the one mitigation available without operator input.
 
 **The status was wrong, corrected 2026-11-28.** This phase read
-`In progress` from 2026-10-24, on the reasoning that #16's fixes had
+`In progress` from 2026-10-21 -- set by aad9335, part of #22; the
+`2026-10-24` this paragraph gave until 2026-12-25 was inherited from
+an earlier wrong date for #22 -- on the reasoning that #16's fixes had
 landed. They were another plan's phase-7 findings landing here, not
 work of this phase, and no work of this phase has begun, so it is
 `Not started`. A phase whose status says work is under way when none
 is, is the same class of defect as a `Merged` cell naming a pull
 request that landed something else.
 
-Per the push audit shared block above. **Phase 6 takes the first
+Per the `plan-push-audit-phase` shared block, which lives at
+`PLAN-TEMPLATE.md:165-256` rather than in this file. **Phase 6 takes
+the first
 of the two options that block offers**, so by the time this phase
 runs there is a `PUSH-AUDIT.md` to run rather than an absence to
 record. It landed as a2fdcb6 (#61) on 2026-12-04, so the carve-out
@@ -4016,9 +4056,13 @@ sixteen code-bearing landings the per-merge half is four sub-agents
 each, which is
 past the point the runbook warns an audit gets truncated and reports
 clean, so how to batch wave 2 is a decision Phase 8's own plan has to
-make rather than inherit. Phase 7 exists because the commands that
-per-merge half runs have never been executed by anything but a
-reviewer's hand; see its section above.
+make rather than inherit, and Phase 8's plan makes it in its D1.
+Phase 7 exists because the commands that per-merge half runs had
+never been executed by anything but a reviewer's hand. **Narrowed
+2026-12-25:** Phase 7's suite covers checks 2, 6, 7, 9 and 10, which
+is mostly the whole-tree side; the diff greps of 5, 8, 11, 12, 15, 16
+and 18 are still hand-run only, so the sentence holds for the
+per-merge half it was written about.
 
 ## Administration and logistics
 

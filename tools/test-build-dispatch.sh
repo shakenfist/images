@@ -86,12 +86,23 @@ source "${REGION}"
 # --- check the shape of every call ----------------------------------
 
 # The guard labels and the output-path labels should be the same set:
-# every block fires once (all labels are present) and each writes to
+# every block fires once (all labels are present) and each writes into
 # its own label's directory. Comparing the two as sets catches a block
-# that writes to another block's directory -- the copy-paste slip that
-# published Debian 11 under three Debian 12 names for two years -- which
-# a count plus a membership test would both pass. It also subsumes the
-# "one call per guard" count.
+# that writes into another block's directory, which a count plus a
+# membership test would both pass, and it subsumes the "one call per
+# guard" count.
+#
+# That is the whole of what it catches. Only the directory component
+# of the output path is read, so a block that writes into its own
+# directory while passing the wrong release, the wrong element list or
+# the wrong filename agrees with itself here and passes -- and the
+# assertions below are shapes rather than values for the same reason,
+# since a table of the releases each label expects would be this
+# table copied. A wrong release is caught where the answer can be
+# known rather than restated: the verify-release element compares the
+# built image's own os-release against the label it is about to be
+# published under, which is the control for the slip that published
+# Debian 11 under three Debian 12 names for two years.
 cut -d'|' -f2 "${CALLS}" \
     | sed -E 's#^/srv/sf-images/output/([^/]+)/.*#\1#' \
     | LC_ALL=C sort > "${WORK}/out_labels"

@@ -1,0 +1,19 @@
+# image-build.yml with its publish gates taken out and nothing else
+# changed that check 9 reads: the trigger set is still the one the
+# dispatch-only rule wants, the build job still takes the environment
+# that holds the publishing secrets, and the credential step still
+# runs. What the check has to report is that no branch gates any of
+# it. A replacement file rather than five literal edits, because each
+# of those would have to keep matching a line of the shipped
+# workflow for the case to test anything.
+name: Build images
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    name: "Build an image"
+    runs-on: [self-hosted, vm, debian-13, m]
+    environment: images-publish
+    steps:
+      - name: Set up the publishing credentials
+        run: tools/publish-credentials.sh setup

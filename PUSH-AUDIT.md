@@ -63,7 +63,28 @@ ratchet the block asks for. Which of the eighteen checks that
 suite exercises, and which it only extracts, is in
 [docs/push-audit.md](docs/push-audit.md): read that before
 editing a fenced block below, because an edit to a covered
-command turns CI red and an edit to an uncovered one does not.
+command turns CI red and an edit to an uncovered one does not --
+and because a covered command is not read by CI but run by it, as
+shell, on a self-hosted runner, which is the other half of the
+consequence and the reason that job may hold no secret.
+
+A change that grows this file owes a sentence here, and the last
+one did not leave one: check 14 reported the file, the growth was
+accepted, and this paragraph stayed as it was -- which is a
+baseline nobody bumped, the same defect it keeps finding in the
+checks. So, this round. Check 9 gained two commands: the only
+control in this repository on which branch `image-build.yml` may
+publish from, and a grep for a rewritten `branches:` list, neither
+of which existed anywhere -- not in wave 1, not in actionlint, not
+in CodeQL. Checks 1, 10, 11 and 18 and the range rules gained a
+paragraph each, and those are comment rather than command. They
+are the kind of comment the paragraph above defends: a baseline
+that had quietly gone wrong, a token list missing the one filename
+its check exists to catch, a guard that read nothing, and a scope
+narrower than its own title. Each of those was a check whose
+silence nobody had compared against what a full read produces,
+which is the one thing this file asks of every check in it, and
+the enumeration is where the comparison is written down.
 
 ### The audit range
 
@@ -1363,11 +1384,68 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # path outright and raises FileNotFoundError, and check 2, 3, 6, 7
 # and 8 pass build.sh and tools/run-tests.sh to shellcheck, awk
 # and grep, which error on a path that is not there.
+#
+# The other half of the trigger question is which branch the build
+# may publish from, and it is asked here because it is asked nowhere
+# else. image-build.yml gates publishing five times -- the
+# images-publish environment the build job takes, the step that
+# writes the credentials, the PUBLISH variable build.sh is handed,
+# the step that removes the credentials, and the job that files
+# issues for failed images -- and every one of them is an equality
+# against one branch name. Nothing in this repository reads that
+# name: not the trigger inventory above, not actionlint, not CodeQL,
+# and not the diff grep below, which reported nothing over the
+# landing that rewrote all five of these expressions and four
+# branches: lists at once. The dangerous direction is a gate
+# narrowed off the branch the nightly runs on. That run goes green
+# and silent: environment evaluates to the empty string so no
+# protection rule fires and the job takes no secrets, every publish
+# step is skipped as a condition that was false, and the only
+# detector left is the seventy-two hour freshness watchdog, which
+# says the images are stale three days later rather than that the
+# gate is wrong.
+#
+# So the branch is read out of the file and compared against the one
+# git says the remote defaults to, rather than against a name
+# written here -- a name here would be the baseline this file keeps
+# arguing against, and it would have to be edited by the same change
+# that moved the default. Three answers are findings: no gate at
+# all, more than one branch named across the five, and one branch
+# that is not the default. A fourth, an unreadable
+# refs/remotes/origin/HEAD, is reported as UNCOMPARED and fails as
+# well, because a clone with no default-branch pointer cannot answer
+# the question and there is no third verdict between right and
+# unread. git remote set-head origin -a writes it. What the
+# comparison cannot see is a sixth publishing step added with no
+# gate on it at all, so the number of gates found is printed beside
+# the branch they name rather than only the verdict.
+#
+# The gate scan reads the file as text, not as YAML, because these
+# expressions sit in five different places in the document -- a job
+# key, two step keys, an env value and a job if -- and a reader that
+# walked the structure would have to know all five to find them. It
+# matches github.ref and github.ref_name, with or without the
+# refs/heads/ prefix, so a gate rewritten into the other spelling is
+# still read. The quotation marks around the branch are matched as
+# any single character, because the program is inside a single-quoted
+# shell string and cannot hold one: the cost is that a comparison
+# against something which is not a quoted literal can be read as a
+# branch name, which surfaces as an extra name and a FORBIDDEN rather
+# than as a silence.
+AUDIT_DEFAULT_BRANCH="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)"
+AUDIT_DEFAULT_BRANCH="${AUDIT_DEFAULT_BRANCH#origin/}"
+echo "AUDIT_DEFAULT_BRANCH=${AUDIT_DEFAULT_BRANCH:-UNREADABLE}"
 "${PYTHON}" -I -c '
-import glob, sys, yaml
+import glob, re, sys, yaml
 
 FORK_WRITABLE = ("pull_request_target", "workflow_run")
 DISPATCH_ONLY = (".github/workflows/image-build.yml",)
+# The branch the remote defaults to, read by the shell above, and the
+# shape of a gate expression. The quotes around the branch are matched
+# as any one character: this program is inside a single-quoted shell
+# string, so it cannot contain one.
+DEFAULT_BRANCH = sys.argv[1] if len(sys.argv) > 1 else ""
+GATE = re.compile(r"github\.ref(?:_name)?[ ]*==[ ]*.(?:refs/heads/)?([A-Za-z0-9._/-]+).")
 paths = sorted(glob.glob(".github/workflows/*.yml")
                + glob.glob(".github/workflows/*.yaml"))
 print("workflows read: %d" % len(paths))
@@ -1410,14 +1488,64 @@ for path in paths:
     if reachable:
         print("FORBIDDEN: %s is triggered by %s" % (path, " ".join(reachable)))
         bad = True
+for name in DISPATCH_ONLY:
+    # A file that is not there was reported above; reporting it twice
+    # would read as two findings.
+    if name not in paths:
+        continue
+    gates = GATE.findall(open(name).read())
+    branches = sorted(set(gates))
+    print("%s: %d publish gate(s) naming %s" % (
+        name, len(gates), " ".join(branches) if branches else "NO BRANCH"))
+    if not gates:
+        print("FORBIDDEN: %s gates publishing on no branch at all" % name)
+        bad = True
+    elif len(branches) > 1:
+        print("FORBIDDEN: %s gates publishing on %d branches: %s"
+              % (name, len(branches), " ".join(branches)))
+        bad = True
+    elif not DEFAULT_BRANCH:
+        print("UNCOMPARED: %s gates publishing on %s, and"
+              " refs/remotes/origin/HEAD could not be read, so nothing says"
+              " that is the branch the nightly runs on" % (name, branches[0]))
+        bad = True
+    elif branches[0] != DEFAULT_BRANCH:
+        print("FORBIDDEN: %s gates publishing on %s, not on %s, the branch"
+              " the remote defaults to" % (name, branches[0], DEFAULT_BRANCH))
+        bad = True
 sys.exit(1 if bad else 0)
-'
+' "${AUDIT_DEFAULT_BRANCH}"
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
     -- '.github/workflows/*' | \
     grep -nE '^\+([[:space:]]*(-[[:space:]]+)?(push|pull_request|pull_request_target|workflow_run|workflow_call|schedule|issue_comment)\b|on:)'
 
-# 10. Which job in image-build.yml can reach an issue-writing
-# token. The answer today is one job, report-build-failures, which
+# Then the branch lists, which neither of the two commands above
+# reads. A branches: list decides which pushes and which pull
+# requests a workflow runs on at all, and narrowing one is how a
+# workflow stops running without failing: the landing that moved this
+# repository off its old default rewrote four of them, and nothing
+# here reported it. Both sides of the diff are matched, because the
+# interesting half of such a rewrite is the name that left. Both
+# shapes are matched too: the key, which carries the names when the
+# list is written flow style on one line, and a bare sequence item,
+# which is where they sit in the block form -- there the key does not
+# change at all, so a grep for it alone would read the rewrite as
+# clean. The sequence alternative over-matches every plain scalar
+# item in every list in the diff, which makes this a report to read
+# against the trigger inventory above rather than a verdict, the way
+# the grep before it reads. What none of this can print is a branch
+# list that names no branch this repository has: that workflow simply
+# never runs again, and a workflow that never runs reports nothing.
+git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
+    -- '.github/workflows/*' | \
+    grep -nE '^[-+][[:space:]]*(branches(-ignore)?:|-[[:space:]]*[^[:space:]:]+[[:space:]]*$)'
+
+# 10. Which job of image-build.yml can reach an issue-writing
+# token -- that workflow and no other, which is a decision and not
+# the reach of the question; the paragraph below the parse says
+# what the rest of .github/workflows/ grants and why this check
+# does not read it.
+# The answer today is one job, report-build-failures, which
 # runs on a hosted runner, runs no build code and needs only the
 # automatic token. The build job runs untrusted upstream code --
 # dib pulled from master nightly, plus distro packages -- as root

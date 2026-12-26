@@ -40,6 +40,8 @@ adjacent-paren-loose	/\([ \t]*\)[ \t]*\{/ { loose++ }	/\(\)[ \t]*\{/ { loose++ }
 # check 9
 c9-dispatch-in-grep	|schedule|issue_comment)\b	|schedule|issue_comment|workflow_dispatch)\b
 c9-near-miss-unanchored	|schedule|issue_comment)\b	|schedule|issue_comment)
+c9-gate-equality-inverted	elif branches[0] != DEFAULT_BRANCH:	elif branches[0] == DEFAULT_BRANCH:
+c9-branch-list-key-only	|-[[:space:]]*[^[:space:]:]+[[:space:]]*$)	)
 
 # check 10
 c10-word-list	if k in ("(all)", "(unreadable)"))	if isinstance(eff[k], str) and eff[k] == "write-all")

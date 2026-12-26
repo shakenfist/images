@@ -717,17 +717,24 @@ lts:deb https://deb.freexian.com/extended-lts ${2}-lts main contrib non-free"
     # first command of the pipeline and exits with whatever
     # disk-image-create did, so PIPESTATUS[0] is the build's status.
     #
-    # env -u keeps the publishing variables out of the build's
-    # environment. Every element hook and chroot scriptlet would
-    # otherwise inherit them, and one that printed its environment would
-    # write the private publish target into this log, which is
-    # published beside the image and is not masked the way the Actions
-    # log is. It keeps them out of the build and its log; it does not
-    # stop root code on this machine reading them some other way.
+    # env -u strips every secret the workflow preserves into this
+    # script: the publish target, RSYNC_RSH and the Loki pair. None of
+    # them is needed below -- the Loki values are read once near the top
+    # of the file and passed to push_log_to_loki by name -- and without
+    # the strip every element hook and chroot scriptlet inherits all
+    # four. One that printed its environment would write them into this
+    # log, which is published beside the image and is not masked the way
+    # the Actions log is. Nothing shields it either: diskimage-builder
+    # merges its own stderr into stdout for the whole run, and that
+    # stdout is what the tee below writes, so element traces do reach the
+    # published log. Keep this list in step with --preserve-env in
+    # .github/workflows/image-build.yml, which tools/test-publish.sh
+    # asserts. The strip does not stop root code on this machine reading
+    # the values some other way.
     # $4 and build_args are space-separated DIB element lists; each word is
     # a separate argument to disk-image-create, so the splitting is intended.
     # shellcheck disable=SC2086
-    env -u SF_IMAGES_PUBLISH_TARGET -u RSYNC_RSH DIB_RELEASE="$2" \
+    env -u SF_IMAGES_PUBLISH_TARGET -u RSYNC_RSH -u SF_IMAGES_LOKI_URL -u SF_IMAGES_LOKI_TENANT DIB_RELEASE="$2" \
         /usr/local/bin/disk-image-create $4 ${build_args} -u -o temp.qcow2 | tee "${output}.log"
     dib_status=${PIPESTATUS[0]}
     set +x

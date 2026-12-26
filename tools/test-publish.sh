@@ -312,18 +312,46 @@ status=""
 if ! grep -q "${WORK}/bin/disk-image-create" "${DIB_CODE}" || ! grep -q '^ *dib_status=' "${DIB_CODE}"; then
     problem="could not extract the disk-image-create line from ${BUILD}"
 else
-    (cd "${WORK}/tmp" && env -i PATH="${PATH}" SF_IMAGES_PUBLISH_TARGET=secret-target RSYNC_RSH=secret-rsh \
+    (cd "${WORK}/tmp" && env -i PATH="${PATH}" \
+        SF_IMAGES_PUBLISH_TARGET=secret-target RSYNC_RSH=secret-rsh \
+        SF_IMAGES_LOKI_URL=secret-loki-url SF_IMAGES_LOKI_TENANT=secret-loki-tenant \
         bash "${DIB_CODE}" "${WORK}/dib" "${WORK}/dib.status" > /dev/null 2> "${WORK}/out") || true
     status="$(cat "${WORK}/dib.status" 2>/dev/null || true)"
+    leaked="$( { grep -oE 'secret-[a-z-]+' "${WORK}/dib.log" || true; } | LC_ALL=C sort -u | tr '\n' ' ')"
     if ! grep -q '^DIB_RELEASE=trixie$' "${WORK}/dib.log"; then
         problem="the build's environment did not reach its log, so this tests nothing"
-    elif grep -q 'secret-target\|secret-rsh' "${WORK}/dib.log"; then
-        problem="a publishing variable reached disk-image-create and its log"
+    elif [ -n "${leaked}" ]; then
+        problem="a preserved secret reached disk-image-create and its log: ${leaked}"
     elif [ "${status}" != 7 ]; then
         problem="the build's status came back as '${status}', wanted 7"
     fi
 fi
-result "disk-image-create runs without the publishing variables" "${problem}"
+result "disk-image-create runs without the preserved secrets" "${problem}"
+
+# Which secrets those are is decided by the workflow, not by this
+# file: sudo --preserve-env names them and build.sh's env -u has to
+# strip every one. Both lists were hand-maintained, and they drifted
+# -- the Loki pair was preserved into the script and never stripped
+# from the build -- so the coupling is asserted rather than
+# remembered. A variable the build genuinely needs would have to be
+# read here as an exception, which is the review this assertion exists
+# to force.
+WORKFLOW="${HERE}/.github/workflows/image-build.yml"
+problem=""
+preserved="$(sed -n 's/.*--preserve-env=\([A-Za-z0-9_,]*\).*/\1/p' "${WORKFLOW}" \
+    | tr ',' '\n' | LC_ALL=C sort -u)"
+stripped="$( { grep -oE -- '-u [A-Za-z0-9_]+' "${DIB_CODE}" || true; } | cut -d' ' -f2 | LC_ALL=C sort -u)"
+if [ -z "${preserved}" ]; then
+    problem="no --preserve-env list in ${WORKFLOW}, so this tests nothing"
+elif [ -z "${stripped}" ]; then
+    problem="no env -u list in the build line, so this tests nothing"
+else
+    missing="$(LC_ALL=C comm -23 <(echo "${preserved}") <(echo "${stripped}") | tr '\n' ' ')"
+    if [ -n "${missing}" ]; then
+        problem="preserved by the workflow and not stripped by env -u: ${missing}"
+    fi
+fi
+result "env -u strips everything the workflow preserves" "${problem}"
 
 # --- the stale temp.qcow2 guard -------------------------------------
 

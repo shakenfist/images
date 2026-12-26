@@ -377,8 +377,15 @@ PYTHON="${AUDIT_VENV}/venv/bin/python3"
 # .github/workflows/, the pinned shellcheck over build.sh and
 # tools/, skillsaw over the agent context, the whitespace hooks,
 # check-yaml, check-merge-conflict and check-added-large-files --
-# the last at --maxkb=1024, and the only thing standing between
-# this repository and a committed image. It is the same command
+# the last at --maxkb=1024 --enforce-all, and the only thing
+# standing between this repository and a committed image. The
+# --enforce-all is what makes that sentence true: without it the
+# hook measures only the files a commit adds, so run over an
+# already-committed tree it prints "(no files to check) Skipped",
+# which reads exactly like a hook that ran and found nothing. A
+# guard whose silence is indistinguishable from a pass is the
+# failure class this wave is arranged around, and this one was on
+# the wrong side of it. It is the same command
 # there, so a failure here is a failure there. The whitespace hooks
 # rewrite files in place: run it on a committed tree, and treat
 # anything it modifies as a finding to commit before going on.

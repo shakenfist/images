@@ -109,9 +109,15 @@
 # support the harder one.
 #
 # That holds while the file stays in the band where length is a
-# question rather than a defect. Past roughly 1,500 lines the block
-# wants a reason to grow rather than a reason to stay, and the answer
-# then is the split above, to a name run-tests.sh does not glob.
+# question rather than a defect. Past roughly 1,500 lines, which this
+# file is, the block wants a reason to grow rather than a reason to
+# stay. The one growth taken past it is check 6's case against the
+# build.sh that ships: every case here ran the checks against planted
+# input, so the check written for this repository's two-year defect
+# was never pointed at the file that defect would be in, and a case
+# that only finds a planted defect in a copy is the vacuous pass this
+# suite exists to rule out. The next growth takes the split above
+# instead, to a name run-tests.sh does not glob.
 #
 # Needs no network, no audit range and no root, but not "anywhere":
 # the commands it runs are the runbook's, and PUSH-AUDIT.md's preamble
@@ -990,6 +996,48 @@ expect_killed_by c2-loose-marker "${rc}" "${WORK}/check2-mutant.out" \
 unset AUDIT_FIXTURE_LOG
 
 # --- check 6: release codename against label and extras -------------
+
+# The build.sh that ships, read by the check as it ships. The clean
+# verdict is the whole assertion, because nothing else the check can
+# print satisfies it: a release paired with two label versions, a
+# distro and release paired with two extras elements, a build call
+# with no output= of its own, two extras elements on one line, a label
+# carrying no version, and a parse that fell under its own floor all
+# set the same flag, and that flag is what suppresses the verdict. The
+# control fenced beside the check cannot supply the string either --
+# the control's input is the historical defect, so its verdict is
+# always a MISMATCH, which is why the planted case below asserts
+# MISMATCH strings and this one asserts the sentence the control never
+# reaches.
+#
+# It is this case that makes the planted one mean anything. The
+# planted case proves the awk still finds a defect written into a
+# copy; until this one nothing ran the check against the file that
+# ships, so a release that disagreed with its label in build.sh
+# itself left every case green -- the defect this check was written
+# for passing the suite that covers it. What the case adds is bounded
+# by what the check can see: the invariant is a disagreement between
+# blocks, so a block that is the only one of its release is as
+# invisible here as the runbook says it is, and a wrong output
+# filename is not check 6's business at all. The verify-release
+# element is the control for both, at build time.
+#
+# The base fixture is HEAD's tree, extracted by git archive at run
+# time like everything else here: no copy of the dispatch table lives
+# in this suite and nothing is run inside the checkout. It is HEAD and
+# not the working tree, so a dispatch block edited and not yet
+# committed is read by CI rather than here. Its range is empty, which
+# costs nothing: check 6 reads build.sh whole and never looks at the
+# range, and that is what lets the base fixture serve as a case
+# without a fixture of its own.
+rc="$(run_check 6 "${FIXTURE_BASE}" "${FIXTURE_ORIGIN}..HEAD" "${WORK}/check6-real.out")"
+if assert_ran 'check 6 against the shipped build.sh' "${rc}" "${WORK}/check6-real.out"; then
+    expect_signature "check 6 finds no mismatch in the build.sh that ships" \
+        "${WORK}/check6-real.out" \
+        'Every release pairs with one label version, and with one extras element per distro.' || true
+    assert_counted "check 6 parsed the dispatch blocks build.sh ships" \
+        "${WORK}/check6-real.out" 'dispatch block(s) parsed.' || true
+fi
 
 # This repository's own defect, and the reason check 6 exists: three
 # images were built from bullseye while their labels said 12 and their

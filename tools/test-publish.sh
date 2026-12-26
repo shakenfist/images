@@ -56,7 +56,7 @@ CODE="${WORK}/code.sh"
     # build.sh rather than declared here so that renaming them there
     # leaves the record empty, which the cases below read as a
     # failure, instead of leaving the record unwatched.
-    sed -n '/^published_images=/,/^unannounced_images=/p' "${BUILD}"
+    grep -E '^(published|unannounced)_images=' "${BUILD}"
     extract_function publish_image
     extract_function prune_published
     extract_function prune_published_in
@@ -157,6 +157,10 @@ run() {
 # What the last run() recorded in one of the two lists, trimmed.
 recorded() {
     # $1 published or unannounced
+    # A record that was never written reads as a sentinel, so an
+    # assertion that a list is empty cannot pass on a child shell that
+    # died before writing it.
+    [ -f "${WORK}/record" ] || { echo 'NO RECORD'; return; }
     sed -n "s/^$1://p" "${WORK}/record" | sed 's/^ *//;s/ *$//'
 }
 
@@ -449,6 +453,8 @@ GUARD_CODE="${WORK}/guard.sh"
 {
     echo 'push_log_to_loki() { :; }'
     echo 'guarded_build() {'
+    # An empty body is a syntax error that hides the order case's finding.
+    echo ':'
     if [ -n "${rm_line}" ] && [ -n "${dib_line}" ] && [ "${rm_line}" -lt "${dib_line}" ]; then
         sed -n "${rm_line},${dib_line}p" "${BUILD_ONE}" \
             | sed "s|/usr/local/bin/disk-image-create|${WORK}/bin/dib-guard|"

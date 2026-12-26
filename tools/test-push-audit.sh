@@ -1447,16 +1447,18 @@ fixture_git "${CASE9M}" update-ref refs/remotes/origin/main HEAD
 fixture_git "${CASE9M}" symbolic-ref refs/remotes/origin/HEAD \
     refs/remotes/origin/main
 rc="$(run_check 9 "${CASE9M}" "${RANGE9}" "${WORK}/c9-moved.out")"
+C9_MOVED='FORBIDDEN: .github/workflows/image-build.yml gates publishing on develop, not on main, '
+C9_MOVED+='the branch the remote defaults to'
 if assert_ran 'check 9 on a moved default branch' "${rc}" "${WORK}/c9-moved.out"; then
     expect_signature "check 9 forbids a gate the default branch has left behind" \
         "${WORK}/c9-moved.out" \
-        'FORBIDDEN: .github/workflows/image-build.yml gates publishing on develop, not on main, the branch the remote defaults to' || true
+        "${C9_MOVED}" || true
 fi
 mutate "$(check_text 9)" "${WORK}/c9-gate-eq.sh" c9-gate-equality-inverted
 rc="$(run_check 9 "${CASE9M}" "${RANGE9}" "${WORK}/c9-gate-eq.out" \
     "${WORK}/c9-gate-eq.sh")"
 expect_killed c9-gate-equality-inverted "${rc}" "${WORK}/c9-gate-eq.out" \
-    'FORBIDDEN: .github/workflows/image-build.yml gates publishing on develop, not on main, the branch the remote defaults to' || true
+    "${C9_MOVED}" || true
 
 # A repository with no default-branch pointer, which is what CI's own
 # checkout is: the comparison cannot be made, and saying so is the

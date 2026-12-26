@@ -408,7 +408,7 @@ pre-commit run --all-files
 # 2. The unit suites, with their counts on screen. pre-commit
 # does not run them -- ci.yml runs them as a separate job -- so a
 # clean pre-commit says nothing about them. Eleven suites and
-# 262 checks pass today. Read the counts rather than the exit
+# 282 checks pass today. Read the counts rather than the exit
 # status: every suite extracts the region of build.sh, of the
 # element or of this file that it tests out of the shipped file at
 # run time, so that it tests what actually ships, and a suite
@@ -2082,7 +2082,7 @@ rm -rf "${control:?}"
 # 14. Touched files long enough for the size question to be
 # worth asking: 800 lines to ask it, 1,500 past which a file may
 # not grow without a reviewed edit to a baseline. build.sh is
-# already 1,179, so any growth in it is raisable however small
+# already 1,219, so any growth in it is raisable however small
 # the branch's own addition -- which is the point, because
 # per-diff review is how slow growth gets past. Every touched
 # file counts, Markdown and this file included; the exclusions
@@ -2219,7 +2219,7 @@ count: the second is how many of those markers reached a verdict
 line, and a marker that did not is named on its own line and fails
 the check through the verdict exit rather than through the floor.
 `tools/run-tests.sh` reports an
-exit of 0 and check 2 a verdict exit of 0, with a total of 262 or
+exit of 0 and check 2 a verdict exit of 0, with a total of 282 or
 an explained fall, check 13 reports a non-shallow
 repository, checks 3, 4, 6, 7, 8, 9, 10, 11 and 14 report what
 they report today, the controls in checks 6, 7 and 13 report the
@@ -2238,7 +2238,7 @@ three inventories and its nine sudo lines, and of check 11's
 seven-line `set -x` baseline, as of the six that were named here
 before.
 
-The suite condition is two things because 262 moves. A total that
+The suite condition is two things because 282 moves. A total that
 falls without a suite being deleted means an extraction stopped
 matching, which is the defect worth gating on, and that is what
 "or an explained fall" covers -- but the invariant underneath it

@@ -15,4 +15,4 @@ Status values come from the shared vocabulary in
 
 | Date | Plan | Intent | Status |
 |------|------|--------|--------|
-| 2026-09-12 | [PLAN-image-build-modernisation.md](PLAN-image-build-modernisation.md) | Move image builds off an unmonitored cron job and make a failed or missing build visible | In progress |
+| 2026-09-12 | [PLAN-image-build-modernisation.md](PLAN-image-build-modernisation.md) | Move image builds off an unmonitored cron job and make a failed or missing build visible | Complete |

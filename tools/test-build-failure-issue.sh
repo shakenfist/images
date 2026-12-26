@@ -6,9 +6,13 @@
 # label on every gh call has to carry the image that failed -- a global
 # label would hide a second broken image behind the first. "reconcile"
 # maps a run's "Build <image>" job conclusions onto file and resolve,
-# so a build leg that never finished still files an issue; the job
-# name it keys on is asserted here, so a rename of the build job breaks
-# this suite rather than quietly filing nothing.
+# so a build leg that never finished still files an issue. That job
+# name is a duplicated coupling: the tool spells it and so does
+# .github/workflows/image-build.yml, and a rename of either leaves a
+# run whose every job succeeded looking like a run with no jobs at
+# all, which files every image as a failure every night. So one case
+# below reads the name out of the workflow and drives reconcile with
+# it, and a rename of the build job fails this suite.
 #
 # Runs anywhere, needs no network and no token:
 #
@@ -203,6 +207,61 @@ record_has "reconcile files the null-conclusion image" "stalled:img is failing t
 record_has "reconcile files the image with no job" "absent:img is failing to build"
 record_has "reconcile closes the succeeded image" "ok:img built successfully again"
 record_lacks "reconcile does not file the succeeded image" "ok:img is failing to build"
+
+# The job name reconcile keys on, taken from the workflow that names
+# the jobs rather than written out here again. The build job's name is
+# the first "name:" inside the "build:" job, read textually because
+# nothing else in this suite needs a YAML parser. A name this cannot
+# read dies here saying so, rather than being left to the case below:
+# a derived name that came out empty or still carrying its quotes
+# would fail that case, which reads as the coupling having broken when
+# it is this parse that has.
+WORKFLOW="${HERE}/../.github/workflows/image-build.yml"
+JOB_NAME="$(awk '
+    /^  build:$/ { inblock = 1; next }
+    /^  [A-Za-z_][A-Za-z0-9_-]*:$/ { inblock = 0 }
+    inblock && match($0, /^    name: /) { print substr($0, RLENGTH + 1); exit }
+' "${WORKFLOW}")"
+JOB_NAME="${JOB_NAME%\"}"
+JOB_NAME="${JOB_NAME#\"}"
+case "${JOB_NAME}" in
+    *'matrix.image'*) ;;
+    *)
+        echo "FAIL: could not read the build job's name from ${WORKFLOW}: '${JOB_NAME}'"
+        echo "The job that builds each image names it per image, and reconcile keys"
+        echo "on that name. If the workflow moved or was reindented, fix the parse"
+        echo "above rather than deleting this test."
+        exit 1
+        ;;
+esac
+
+# The name the workflow would give the job for one image, mapped onto
+# a conclusion of success: reconcile must read it as the image having
+# built and close its issue. A rename on either side of the coupling
+# makes this a job reconcile cannot find, which is the shape that
+# files every image in the list.
+job_name_for() {
+    # $1 the image
+    printf '%s' "${JOB_NAME}" | sed -E "s/\\\$\\{\\{ *matrix\\.image *\\}\\}/$1/"
+}
+
+cat > "${WORK}/named.json" << EOF
+{
+  "jobs": [
+    {"name": "$(job_name_for pinned:img)", "conclusion": "success"}
+  ]
+}
+EOF
+got=$(OPEN_LABEL="build-failure:pinned:img" OPEN_ISSUE=11 \
+    run reconcile '["pinned:img"]' "${WORK}/named.json" https://example/run)
+# The close call's own comment, not the word "close": the body a filed
+# issue carries says it will be closed automatically when the image
+# builds, so a needle of "close" is matched by the file path too and
+# this case would pass with the name read wrong.
+check "reconcile reads the job name the workflow gives the build job" 0 "${got}" \
+    "pinned:img built successfully again"
+record_lacks "the workflow's own job name is not read as a failure" \
+    "pinned:img is failing to build"
 
 # An empty image list reconciles nothing and makes no gh call.
 got=$(run reconcile '[]' "${WORK}/jobs.json" https://example/run)

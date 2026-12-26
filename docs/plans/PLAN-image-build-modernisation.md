@@ -297,7 +297,7 @@ checks and four wave-2 briefs.
 | 5. Repository standards | a75db0b (#20), 4151831 (#42), 77d8e76 (#43) | Complete |
 | 6. A pre-push audit runbook | a2fdcb6 (#61) | Complete |
 | 7. A regression test for the wave-1 commands | 38400f8 (#66) | Complete |
-| 8. Push audit ([phase file](PLAN-image-build-modernisation-phase-08-push-audit.md)) | | In progress |
+| 8. Push audit ([phase file](PLAN-image-build-modernisation-phase-08-push-audit.md)) | d7d801e (#82) | Complete |
 
 Phases 1 and 4 are deliberately ordered before and independent of
 Phase 2. Both are worth having even if the mechanism question is
@@ -3886,15 +3886,11 @@ each finding laid at the commit that introduced it, verdicts for the
 shared block's five-item management checklist, and the D3 residual in
 D3's words.
 
-The phase stays `In progress` rather than reaching `Complete` here,
-and its `Merged` cell stays empty, which is what the
-`plan-push-audit-phase` block asks of a push-audit phase. One
-definition-of-done item is deliberately unmet: the findings pull
-request. There are findings to land, and which are fixed and which
-declined is the operator's call, because a declined finding is a
-written statement in the plan rather than a silence. That pull request
-is step 8h; it records this phase's merge commit and marks the plan
-`Complete`.
+The audit merged as `d7d801e` (#82), which this phase's `Merged` cell
+records -- filled by the findings pull request, since a phase cannot
+record its own merge commit. Step 8h then fixed the high and medium
+findings in twelve commits and stated each declined finding with its
+reason, which is what completes the phase and the plan.
 
 Two findings of the audited class were introduced by this phase's own
 close-out commit, `f51f5fd`, and are recorded in the phase file rather

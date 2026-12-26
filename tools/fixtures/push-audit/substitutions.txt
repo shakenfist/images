@@ -64,3 +64,5 @@ wf-no-jobs	\Njobs:\N  list:	\Njobs: {}\Nunused_jobs:\N  list:
 wf-dispatch-plus-push	on:\N  workflow_dispatch:\N    inputs:	on:\N  push:\N  workflow_dispatch:\N    inputs:
 ci-fork-writable	on:\N  pull_request:\N  workflow_dispatch:	on:\N  pull_request:\N  pull_request_target:\N  workflow_dispatch:
 ci-new-scopes	permissions:\N  contents: read	permissions:\N  contents: read\N  security-events: write\N  pages: writeish
+wf-gate-off-default	    environment: ${{ github.ref == 'refs/heads/develop' && 'images-publish' || '' }}	    environment: ${{ github.ref == 'refs/heads/master' && 'images-publish' || '' }}
+wf-branch-list-rewritten	  pull_request:\N    branches:\N      - develop	  pull_request:\N    branches:\N      - master

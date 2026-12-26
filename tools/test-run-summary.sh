@@ -60,7 +60,8 @@ run_case() {
     # $1 the script to run after the bookkeeping
     # shellcheck disable=SC2016
     bash -ec 'source "$1"; built_images="${TEST_BUILT}"
-              failed_images="${TEST_FAILED}"; source "$2"' \
+              failed_images="${TEST_FAILED}"; published_images="${TEST_PUBLISHED}"
+              unannounced_images="${TEST_UNANNOUNCED}"; source "$2"' \
         _ "${WORK}/block.sh" "$1"
 }
 
@@ -107,12 +108,14 @@ port="$(cat "${WORK}/pushes/port")"
 check_summary() {
     # $1 name, $2 expected exit, $3 expected result label,
     # $4 requested, $5 built, $6 failed, $7 a line the summary must hold,
-    # $8 optional script to run in place of the end of build.sh
+    # $8 optional script to run in place of the end of build.sh,
+    # $9 optional published, ${10} optional published but unannounced
     local name="$1" want="$2" want_result="$3"
     local got=0
 
     rm -f "${WORK}"/pushes/push-*.json
     images="$4" TEST_BUILT="$5" TEST_FAILED="$6" do_not_push=0 \
+        TEST_PUBLISHED="${9:-}" TEST_UNANNOUNCED="${10:-}" \
         SF_IMAGES_LOKI_URL="http://127.0.0.1:${port}/loki/api/v1/push" \
         run_case "${8:-${WORK}/tail.sh}" > "${WORK}/out" 2>&1 || got=$?
 
@@ -165,6 +168,23 @@ check_summary "one never attempted" 1 failure \
 check_summary "nothing requested" 0 success \
     "" "" "" \
     "Nothing to do."
+
+# What a run published, per image. Before this the summary could say
+# only that --no-push was given, so a reader of the one durable record
+# of a publishing run could not tell which images reached the site.
+check_summary "published" 0 success \
+    "debian:13 rocky:9" " debian:13 rocky:9" "" \
+    "Published:     debian:13 rocky:9" "" " debian:13 rocky:9"
+
+# An image on the site with nothing pointing at it: the image rsync
+# landed and the latest.qcow2 rsync did not. It is a failure, and the
+# summary has to say the image is there, because "published nothing"
+# and "published without announcing it" need different work from
+# whoever reads this afterwards.
+check_summary "published but not announced" 1 failure \
+    "debian:13 rocky:9" " debian:13" " rocky:9" \
+    "Unannounced:   rocky:9 (published, but latest.qcow2 still points elsewhere)" \
+    "" " debian:13" " rocky:9"
 
 # --- a run that stops before its end -------------------------------
 
@@ -240,7 +260,7 @@ EOF
 chmod +x "${WORK}/nomktemp/mktemp"
 rm -f "${WORK}"/pushes/push-*.json
 got=0
-images="rocky:9" TEST_BUILT="" TEST_FAILED="" do_not_push=0 \
+images="rocky:9" TEST_BUILT="" TEST_FAILED="" TEST_PUBLISHED="" TEST_UNANNOUNCED="" do_not_push=0 \
     SF_IMAGES_LOKI_URL="http://127.0.0.1:${port}/loki/api/v1/push" \
     PATH="${WORK}/nomktemp:${PATH}" \
     run_case "${WORK}/tail.sh" > "${WORK}/out" 2>&1 || got=$?
@@ -262,7 +282,8 @@ fi
 # is not read as one that published.
 rm -f "${WORK}"/pushes/push-*.json
 got=0
-images="rocky:9" TEST_BUILT=" rocky:9" TEST_FAILED="" do_not_push=1 SF_IMAGES_LOKI_URL="" \
+images="rocky:9" TEST_BUILT=" rocky:9" TEST_FAILED="" TEST_PUBLISHED="" TEST_UNANNOUNCED="" \
+    do_not_push=1 SF_IMAGES_LOKI_URL="" \
     run_case "${WORK}/tail.sh" > "${WORK}/out" 2>&1 || got=$?
 if [ "${got}" = 0 ] && grep -qF "Published:     nothing; --no-push was given" "${WORK}/out"; then
     echo "PASS: --no-push is recorded"
@@ -277,7 +298,8 @@ fi
 # prints and the exit status is unchanged.
 rm -f "${WORK}"/pushes/push-*.json
 got=0
-images="rocky:9" TEST_BUILT="" TEST_FAILED="" do_not_push=0 SF_IMAGES_LOKI_URL="" \
+images="rocky:9" TEST_BUILT="" TEST_FAILED="" TEST_PUBLISHED="" TEST_UNANNOUNCED="" \
+    do_not_push=0 SF_IMAGES_LOKI_URL="" \
     run_case "${WORK}/tail.sh" > "${WORK}/out" 2>&1 || got=$?
 if [ "${got}" = 1 ] && grep -qF "Not attempted: rocky:9" "${WORK}/out" \
         && ! ls "${WORK}"/pushes/push-*.json > /dev/null 2>&1; then

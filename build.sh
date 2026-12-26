@@ -6,6 +6,21 @@
 # would carry on silently into the builds.
 set -o errexit
 
+# Why this file is this long, since it is well past the 800 lines at
+# which the repository's size rule asks for an answer. It should be
+# split and has not been. Three seams already exist, and the suites
+# cut along them to get at what they test: the run bookkeeping, from
+# LOKI_URL down to the exit trap; the publishing and retention
+# functions; and the per-image dispatch blocks at the bottom, which
+# are a table rather than logic and are most of the length.
+#
+# Splitting is its own change and belongs in nothing else. Every suite
+# reaches into this file by function name or by a line range, so a
+# function that moves takes its test with it, and this is the file
+# that publishes images: a build that publishes nothing is
+# recoverable, one that publishes the wrong thing is not. That is also
+# why the split has kept losing to whatever else was being done.
+
 # Obsolete image builds (not built by default, but still here just in case):
 #   centos:7 centos:8-stream
 #   debian:10
@@ -204,6 +219,16 @@ LOKI_TENANT="${SF_IMAGES_LOKI_TENANT:-}"
 built_images=""
 failed_images=""
 
+# Which images reached the publish target, filled in by publish_image
+# because it is the only code that knows. Building and publishing are
+# not the same answer: a built image can fail to arrive, and one that
+# arrives in two rsyncs can arrive by the first and not the second,
+# leaving the image published under its dated name with latest.qcow2
+# still pointing at yesterday's. Nothing downstream can tell that from
+# a build that never published at all, so the summary says which.
+published_images=""
+unannounced_images=""
+
 function push_log_to_loki() {
     # Push build log to Loki for centralized monitoring
     # $1: log file path (may not exist; see below)
@@ -353,6 +378,12 @@ function finish_run() {
         fi
         if [ "${do_not_push}" != 0 ]; then
             printf '%-15s%s\n' 'Published:' 'nothing; --no-push was given'
+        elif [ -n "${published_images}" ]; then
+            printf '%-15s%s\n' 'Published:' "${published_images# }"
+        fi
+        if [ -n "${unannounced_images}" ]; then
+            printf '%-15s%s\n' 'Unannounced:' \
+                "${unannounced_images# } (published, but latest.qcow2 still points elsewhere)"
         fi
         if [ -n "${built_images}" ]; then
             printf '%-15s%s\n' 'Built:' "${built_images# }"
@@ -717,17 +748,24 @@ lts:deb https://deb.freexian.com/extended-lts ${2}-lts main contrib non-free"
     # first command of the pipeline and exits with whatever
     # disk-image-create did, so PIPESTATUS[0] is the build's status.
     #
-    # env -u keeps the publishing variables out of the build's
-    # environment. Every element hook and chroot scriptlet would
-    # otherwise inherit them, and one that printed its environment would
-    # write the private publish target into this log, which is
-    # published beside the image and is not masked the way the Actions
-    # log is. It keeps them out of the build and its log; it does not
-    # stop root code on this machine reading them some other way.
+    # env -u strips every secret the workflow preserves into this
+    # script: the publish target, RSYNC_RSH and the Loki pair. None of
+    # them is needed below -- the Loki values are read once near the top
+    # of the file and passed to push_log_to_loki by name -- and without
+    # the strip every element hook and chroot scriptlet inherits all
+    # four. One that printed its environment would write them into this
+    # log, which is published beside the image and is not masked the way
+    # the Actions log is. Nothing shields it either: diskimage-builder
+    # merges its own stderr into stdout for the whole run, and that
+    # stdout is what the tee below writes, so element traces do reach the
+    # published log. Keep this list in step with --preserve-env in
+    # .github/workflows/image-build.yml, which tools/test-publish.sh
+    # asserts. The strip does not stop root code on this machine reading
+    # the values some other way.
     # $4 and build_args are space-separated DIB element lists; each word is
     # a separate argument to disk-image-create, so the splitting is intended.
     # shellcheck disable=SC2086
-    env -u SF_IMAGES_PUBLISH_TARGET -u RSYNC_RSH DIB_RELEASE="$2" \
+    env -u SF_IMAGES_PUBLISH_TARGET -u RSYNC_RSH -u SF_IMAGES_LOKI_URL -u SF_IMAGES_LOKI_TENANT DIB_RELEASE="$2" \
         /usr/local/bin/disk-image-create $4 ${build_args} -u -o temp.qcow2 | tee "${output}.log"
     dib_status=${PIPESTATUS[0]}
     set +x
@@ -838,8 +876,10 @@ function publish_image () {
     fi
     if ! rsync -av "${outdir}/latest.qcow2" "${publish_target}${label}/"; then
         echo "BUILD FAILED: published ${label}, but could not update its latest.qcow2"
+        unannounced_images="${unannounced_images} ${label}"
         return 1
     fi
+    published_images="${published_images} ${label}"
     return 0
 }
 

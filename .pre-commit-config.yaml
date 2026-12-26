@@ -39,8 +39,13 @@ repos:
         exclude: ^diskimage-builder-patches/
       - id: check-yaml
       - id: check-merge-conflict
+      # --enforce-all because without it the hook measures only the
+      # files a commit adds, so `pre-commit run --all-files` over a
+      # committed tree prints "(no files to check) Skipped" and guards
+      # nothing. This is the only hook standing between the repository
+      # and a committed image.
       - id: check-added-large-files
-        args: ['--maxkb=1024']
+        args: ['--maxkb=1024', '--enforce-all']
 
   # The llm-context-lint-ci audit requires every repository with agent
   # context to run skillsaw here and in CI. AGENTS.md is agent context,

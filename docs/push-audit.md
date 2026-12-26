@@ -46,6 +46,32 @@ suite will notice a split or merged fence, a renumbered check or a
 check added or removed, because those are counted, but not a change
 to what an uncovered command does.
 
+## An edit to a covered fence runs as shell in CI
+
+Turning the suite red is the smaller half of that consequence. The
+suite does not read those five checks, it runs them: as bash, in
+`ci.yml`'s `unit-tests` job, on a self-hosted runner. Text inside one
+of those fences is code that executes there, and it is the only such
+text in this repository that nothing lints.
+
+* `.pre-commit-config.yaml` scopes the pinned shellcheck to
+  `^(tools/.*|build\.sh)$`. Even unscoped it would skip this file:
+  pre-commit selects by what `identify` tags a path as, and
+  `PUSH-AUDIT.md` is `markdown`, not `shell`.
+* Check 4's `bash -n` sweep selects on a shell shebang. A Markdown
+  file has none, so it comes out of that loop named as unchecked
+  rather than parsed.
+* There is no `CODEOWNERS`, so nothing on the platform requires a
+  particular reviewer for it.
+
+So the review of those lines is a human reading a Markdown diff, and
+that is why the `unit-tests` job must never gain a secret, a
+write-scoped token or `secrets: inherit`. It holds the repository's
+read-only default grant and nothing else, so shell that arrives in a
+fence can run but has nothing to reach. Adding a credential to that
+job would move this file into the class of things review by eye is
+not a sufficient control for.
+
 Two numbers in the runbook track the suites' output rather than
 anything the commands do: the total number of checks the suites report
 (in check 2's comment and in the exit condition), and the number of

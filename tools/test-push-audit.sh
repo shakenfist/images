@@ -109,9 +109,15 @@
 # support the harder one.
 #
 # That holds while the file stays in the band where length is a
-# question rather than a defect. Past roughly 1,500 lines the block
-# wants a reason to grow rather than a reason to stay, and the answer
-# then is the split above, to a name run-tests.sh does not glob.
+# question rather than a defect. Past roughly 1,500 lines, which this
+# file is, the block wants a reason to grow rather than a reason to
+# stay. The one growth taken past it is check 6's case against the
+# build.sh that ships: every case here ran the checks against planted
+# input, so the check written for this repository's two-year defect
+# was never pointed at the file that defect would be in, and a case
+# that only finds a planted defect in a copy is the vacuous pass this
+# suite exists to rule out. The next growth takes the split above
+# instead, to a name run-tests.sh does not glob.
 #
 # Needs no network, no audit range and no root, but not "anywhere":
 # the commands it runs are the runbook's, and PUSH-AUDIT.md's preamble
@@ -427,6 +433,23 @@ fixture_commit() {
 fixture_git "${FIXTURE_BASE}" init --quiet --initial-branch=fixture-base .
 fixture_commit "${FIXTURE_BASE}" 'the tree under audit'
 FIXTURE_ORIGIN="$(fixture_git "${FIXTURE_BASE}" rev-parse HEAD)"
+
+# The clone-shaped refs check 9's publish-gate assertion reads. A
+# repository with no refs/remotes/origin/HEAD answers UNCOMPARED,
+# which is the right verdict for such a clone and the wrong input for
+# every other case here, so the fixture carries the pointer a clone
+# has. The name is the whole of what the assertion compares against,
+# and it is written here rather than derived: deriving it from the
+# gates in the fixture's own image-build.yml would compare the file
+# against itself, and CI's checkout has no origin/HEAD to read. The
+# cost is that renaming this repository's default branch turns the
+# clean case below red until this line follows -- which is the same
+# edit the workflow's five gates need, in the same change.
+FIXTURE_DEFAULT_BRANCH=develop
+fixture_git "${FIXTURE_BASE}" update-ref \
+    "refs/remotes/origin/${FIXTURE_DEFAULT_BRANCH}" HEAD
+fixture_git "${FIXTURE_BASE}" symbolic-ref refs/remotes/origin/HEAD \
+    "refs/remotes/origin/${FIXTURE_DEFAULT_BRANCH}"
 
 # A private copy of the base for one case. Copied rather than reset,
 # so a case can leave its fixture behind for the next one to read and
@@ -991,6 +1014,48 @@ unset AUDIT_FIXTURE_LOG
 
 # --- check 6: release codename against label and extras -------------
 
+# The build.sh that ships, read by the check as it ships. The clean
+# verdict is the whole assertion, because nothing else the check can
+# print satisfies it: a release paired with two label versions, a
+# distro and release paired with two extras elements, a build call
+# with no output= of its own, two extras elements on one line, a label
+# carrying no version, and a parse that fell under its own floor all
+# set the same flag, and that flag is what suppresses the verdict. The
+# control fenced beside the check cannot supply the string either --
+# the control's input is the historical defect, so its verdict is
+# always a MISMATCH, which is why the planted case below asserts
+# MISMATCH strings and this one asserts the sentence the control never
+# reaches.
+#
+# It is this case that makes the planted one mean anything. The
+# planted case proves the awk still finds a defect written into a
+# copy; until this one nothing ran the check against the file that
+# ships, so a release that disagreed with its label in build.sh
+# itself left every case green -- the defect this check was written
+# for passing the suite that covers it. What the case adds is bounded
+# by what the check can see: the invariant is a disagreement between
+# blocks, so a block that is the only one of its release is as
+# invisible here as the runbook says it is, and a wrong output
+# filename is not check 6's business at all. The verify-release
+# element is the control for both, at build time.
+#
+# The base fixture is HEAD's tree, extracted by git archive at run
+# time like everything else here: no copy of the dispatch table lives
+# in this suite and nothing is run inside the checkout. It is HEAD and
+# not the working tree, so a dispatch block edited and not yet
+# committed is read by CI rather than here. Its range is empty, which
+# costs nothing: check 6 reads build.sh whole and never looks at the
+# range, and that is what lets the base fixture serve as a case
+# without a fixture of its own.
+rc="$(run_check 6 "${FIXTURE_BASE}" "${FIXTURE_ORIGIN}..HEAD" "${WORK}/check6-real.out")"
+if assert_ran 'check 6 against the shipped build.sh' "${rc}" "${WORK}/check6-real.out"; then
+    expect_signature "check 6 finds no mismatch in the build.sh that ships" \
+        "${WORK}/check6-real.out" \
+        'Every release pairs with one label version, and with one extras element per distro.' || true
+    assert_counted "check 6 parsed the dispatch blocks build.sh ships" \
+        "${WORK}/check6-real.out" 'dispatch block(s) parsed.' || true
+fi
+
 # This repository's own defect, and the reason check 6 exists: three
 # images were built from bullseye while their labels said 12 and their
 # element list said debian-12-extras, for two years, because nothing
@@ -1259,6 +1324,18 @@ if assert_ran 'check 9 on added triggers' "${rc}" "${WORK}/check9.out"; then
         'FORBIDDEN: .github/workflows/planted-triggers.yml is triggered by pull_request_target workflow_run' || true
     refute_signature "check 9's grep leaves dispatch and near-miss names alone" \
         "${WORK}/check9.out" '+  workflow_dispatch:' '+  workflow_callbacks: nope' || true
+    # The publish gate read against the fixture's default-branch
+    # pointer. The count of gates is deliberately not in the
+    # signature: a sixth gated step is a legitimate change and would
+    # turn this red while the check was working, which is the kind of
+    # baseline this suite asserts shapes instead of.
+    expect_signature "check 9 reads the publish gate out of the shipped workflow" \
+        "${WORK}/check9.out" \
+        'publish gate(s) naming develop' || true
+    refute_signature "check 9 clears a publish gate that names the default branch" \
+        "${WORK}/check9.out" \
+        'FORBIDDEN: .github/workflows/image-build.yml gates publishing' \
+        'UNCOMPARED: .github/workflows/image-build.yml' || true
 fi
 mutate "$(check_text 9)" "${WORK}/c9-dispatch.sh" c9-dispatch-in-grep
 rc="$(run_check 9 "${CASE9}" "${RANGE9}" "${WORK}/c9-dispatch.out" \
@@ -1342,6 +1419,96 @@ if assert_ran 'check 9 on the planted trigger set' "${rc}" "${WORK}/c9-planted.o
         'FORBIDDEN: .github/workflows/aa-planted-triggers.yml is triggered by pull_request_target workflow_run' \
         '.github/workflows/image-build.yml: workflow_dispatch' || true
 fi
+
+# The publish gate: the half of check 9 that no diff grep sees, and
+# the half a landing has already walked through once. These cases
+# assert the verdict line rather than the exit status, as the rest of
+# the suite does, and they do not assert that their input is in the
+# range: the gate is read at the tip, so the census line is what says
+# the check read anything, exactly as it is for check 7's build.sh.
+CASE9G="$(new_fixture check9-gate-split)"
+plant "${CASE9G}" .github/workflows/image-build.yml wf-gate-off-default
+fixture_commit "${CASE9G}" 'publish from a second branch as well'
+rc="$(run_check 9 "${CASE9G}" "${RANGE9}" "${WORK}/c9-gate-split.out")"
+if assert_ran 'check 9 on a gate naming two branches' "${rc}" \
+        "${WORK}/c9-gate-split.out"; then
+    expect_signature "check 9 forbids a publish gate split across branches" \
+        "${WORK}/c9-gate-split.out" \
+        'FORBIDDEN: .github/workflows/image-build.yml gates publishing on 2 branches: develop master' || true
+fi
+
+# The direction that reads as green: the gates did not move, the
+# default branch did. Nothing is committed here, so the range is
+# empty and the diff greps print nothing -- which is the state this
+# whole wave mistrusts, and the reason the verdict comes from the tip
+# read instead.
+CASE9M="$(new_fixture check9-default-moved)"
+fixture_git "${CASE9M}" update-ref refs/remotes/origin/main HEAD
+fixture_git "${CASE9M}" symbolic-ref refs/remotes/origin/HEAD \
+    refs/remotes/origin/main
+rc="$(run_check 9 "${CASE9M}" "${RANGE9}" "${WORK}/c9-moved.out")"
+C9_MOVED='FORBIDDEN: .github/workflows/image-build.yml gates publishing on develop, not on main, '
+C9_MOVED+='the branch the remote defaults to'
+if assert_ran 'check 9 on a moved default branch' "${rc}" "${WORK}/c9-moved.out"; then
+    expect_signature "check 9 forbids a gate the default branch has left behind" \
+        "${WORK}/c9-moved.out" \
+        "${C9_MOVED}" || true
+fi
+mutate "$(check_text 9)" "${WORK}/c9-gate-eq.sh" c9-gate-equality-inverted
+rc="$(run_check 9 "${CASE9M}" "${RANGE9}" "${WORK}/c9-gate-eq.out" \
+    "${WORK}/c9-gate-eq.sh")"
+expect_killed c9-gate-equality-inverted "${rc}" "${WORK}/c9-gate-eq.out" \
+    "${C9_MOVED}" || true
+
+# A repository with no default-branch pointer, which is what CI's own
+# checkout is: the comparison cannot be made, and saying so is the
+# verdict rather than a silence.
+CASE9H="$(new_fixture check9-no-origin-head)"
+fixture_git "${CASE9H}" symbolic-ref -d refs/remotes/origin/HEAD
+rc="$(run_check 9 "${CASE9H}" "${RANGE9}" "${WORK}/c9-no-head.out")"
+if assert_ran 'check 9 with no default-branch pointer' "${rc}" \
+        "${WORK}/c9-no-head.out"; then
+    expect_signature "check 9 reports a gate it could not compare" \
+        "${WORK}/c9-no-head.out" \
+        'UNCOMPARED: .github/workflows/image-build.yml gates publishing on develop' || true
+fi
+
+# No gate at all, which is what a refactor leaves behind: the trigger
+# set is still the one the dispatch-only rule wants, and every publish
+# step now runs from whatever branch the dispatch came from. A
+# replacement file rather than an edit, because taking five
+# expressions out of one file is five literal edits that each have to
+# keep matching.
+CASE9U="$(new_fixture check9-ungated-publish)"
+cp "${FIXTURES}/check9-ungated-build.yml.in" \
+    "${CASE9U}/.github/workflows/image-build.yml"
+fixture_commit "${CASE9U}" 'take the publish gates out'
+rc="$(run_check 9 "${CASE9U}" "${RANGE9}" "${WORK}/c9-ungated.out")"
+if assert_ran 'check 9 on an ungated publish' "${rc}" "${WORK}/c9-ungated.out"; then
+    expect_signature "check 9 forbids a publish nothing gates" \
+        "${WORK}/c9-ungated.out" \
+        'FORBIDDEN: .github/workflows/image-build.yml gates publishing on no branch at all' || true
+fi
+
+# A branch list rewritten in the block form, where the branches: key
+# does not change and only the names under it do. That is the shape of
+# the landing the trigger grep read as clean, so both sides of it are
+# asserted: the name that arrived and the name that left.
+CASE9B="$(new_fixture check9-branch-list-rewritten)"
+plant "${CASE9B}" .github/workflows/gitleaks.yml wf-branch-list-rewritten
+fixture_commit "${CASE9B}" 'scan a different branch'
+assert_in_range "${CASE9B}" "${RANGE9}" '.github/workflows/gitleaks.yml'
+rc="$(run_check 9 "${CASE9B}" "${RANGE9}" "${WORK}/c9-branches.out")"
+if assert_ran 'check 9 on a rewritten branch list' "${rc}" \
+        "${WORK}/c9-branches.out"; then
+    expect_signature "check 9 names both sides of a rewritten branch list" \
+        "${WORK}/c9-branches.out" '-      - develop' '+      - master' || true
+fi
+mutate "$(check_text 9)" "${WORK}/c9-branch-key.sh" c9-branch-list-key-only
+rc="$(run_check 9 "${CASE9B}" "${RANGE9}" "${WORK}/c9-branch-key.out" \
+    "${WORK}/c9-branch-key.sh")"
+expect_killed c9-branch-list-key-only "${rc}" "${WORK}/c9-branch-key.out" \
+    '+      - master' || true
 
 # --- check 10: which job can reach an issue-writing token -----------
 

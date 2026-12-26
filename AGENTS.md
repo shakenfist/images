@@ -10,6 +10,9 @@ committing: `ci.yml` runs both on every pull request regardless.
 
 Before pushing a branch, work through [PUSH-AUDIT.md](PUSH-AUDIT.md);
 a plan's push-audit phase runs it over its whole accumulated diff.
+Its fenced commands are extracted and run as shell by
+`tools/test-push-audit.sh` in CI, so editing one changes what CI
+executes: read [docs/push-audit.md](docs/push-audit.md) first.
 
 ## Where to look
 

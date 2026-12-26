@@ -62,15 +62,29 @@ that run has built the image.
 
 * The Actions run for the dispatch, one job per image.
 * A log beside each published image, named
-  `<image>/<name>-<datestamp>.qcow2.log`, for example
-  `https://images.shakenfist.com/debian:13/latest.qcow2.log`. The
-  element list is printed at its top, so this answers whether a change
-  is running:
+  `<image>/<name>-<datestamp>.qcow2.log`: `publish_image` rsyncs
+  `${output}.log` under the image's own dated name, and the retention
+  sweep keeps each surviving image's log with it. There is no
+  `latest.qcow2.log`. `latest.qcow2` is a symlink to the dated image
+  and nothing publishes a symlink beside it, so that name is no file
+  on the site; whatever the server answers with, a `grep` of it prints
+  nothing, which reads the same as a build that ran without your
+  change. Ask the dated log instead -- the element list is printed at
+  its top:
 
   ```
-  curl -s https://images.shakenfist.com/debian:13/latest.qcow2.log \
+  curl -s "https://images.shakenfist.com/debian:13/debian-13-sfagent-$(date +%Y%m%d).qcow2.log" \
       | grep -m1 'Building elements:'
   ```
+
+  The datestamp is the build host's local date when the run started,
+  so the morning after a run that crossed midnight wants yesterday's,
+  and the `-sfagent` in the middle is part of the output name
+  `build.sh`'s dispatch table gives that image rather than something
+  derivable from the label. The name as published is in the Actions
+  job log, where `publish_image`'s rsync lists both files. The Loki
+  query below answers the same question without needing the name at
+  all.
 
 * Loki, in the `sfyow` tenant. Each image's log is
   `{job="image-build"}`, with an `image` label. Each job also ships a
@@ -82,6 +96,19 @@ that run has built the image.
   {job="image-build", image="debian:13"}
   {job="image-build-summary", result="failure"}
   {job="image-build-summary"} |= "Stopped:"
+  ```
+
+  The summary names what the run published, per image. A `Published:`
+  line lists the images that reached the site with their `latest.qcow2`
+  updated; an `Unannounced:` line lists any image that arrived under
+  its dated name while the second rsync, the one that updates
+  `latest.qcow2`, did not. An unannounced image is on the site with
+  nothing pointing at it, so `latest.qcow2` still leads to the day
+  before and the image has to be re-published or the symlink fixed by
+  hand:
+
+  ```
+  {job="image-build-summary"} |= "Unannounced:"
   ```
 
   A run that stops before its end still sends a summary. A stop while

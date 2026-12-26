@@ -3854,8 +3854,8 @@ close-out found.
   (ce41598, 356abf1, 7eb9df0, reverted by a0f47cb) are that question
   being asked and set aside.
 * **The final case count, and three criteria that are not met.** The
-  suite reports **72 assertions, 0 failed**, and `tools/run-tests.sh`
-  reports eleven suites and 262 checks. By check: 2 (8 assertions), 6
+  suite reported, as of Phase 7 (Phase 8 later took it to 83 assertions and 282 checks), **72 assertions, 0 failed**, and `tools/run-tests.sh`
+  reported eleven suites and 262 checks. By check: 2 (8 assertions), 6
   (2), 7 (18), 9 (8), 10 (18), element hooks (4), three structural or
   census assertions, and 11 mutation kills. The suite has no case
   counter -- its unit is the assertion -- so #66's "49 cases, 70

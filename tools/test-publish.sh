@@ -8,10 +8,12 @@
 # directory standing in for the site: the code is the same whether the
 # target is a local path or user@host:path.
 #
-# The two failures worth testing for are a latest.qcow2 that points at
-# an image still in transit, and a retention sweep that deletes
-# published images because it misread what was there. The second is
-# the one nobody can undo, so most of the cases are about it.
+# Three failures are worth testing for: a stale temp.qcow2 transcoded
+# and published under a later image's label, a latest.qcow2 that
+# points at an image still in transit, and a retention sweep that
+# deletes published images because it misread what was there. The
+# first and the last are the ones nobody can undo, so most of the
+# cases are about them.
 #
 # The publish target handling and the publishing functions are
 # extracted from build.sh at run time rather than copied here, so this
@@ -322,6 +324,124 @@ else
     fi
 fi
 result "disk-image-create runs without the publishing variables" "${problem}"
+
+# --- the stale temp.qcow2 guard -------------------------------------
+
+# build_one removes temp.qcow2 before disk-image-create writes it, and
+# checks that the removal worked. The cleanup after the transcode is
+# skipped by every failure between the two and by a run killed part
+# way, so without the removal a build that exits zero and prints its
+# success marker without writing its output transcodes and publishes
+# the previous image under this one's label. That is the one thing
+# this file can do that nobody could undo, and until these cases
+# nothing but a comment defended it: the removal could be moved below
+# the build or deleted outright with shellcheck, bash -n and every
+# suite here still green.
+#
+# The order is read out of the shipped function rather than inferred
+# from behaviour, since a removal that happens after the build removes
+# the file just as well and only the positions say which image
+# disk-image-create would have found. Then the stretch from the
+# removal to the build is run twice for real: once over a planted
+# stale temp.qcow2, with a disk-image-create that records whether the
+# file was still there when it was called, and once with a removal
+# that cannot succeed, which is the claim that the removal is checked
+# rather than merely attempted.
+BUILD_ONE="${WORK}/build_one.sh"
+extract_function build_one > "${BUILD_ONE}"
+
+# || true because a guard this cannot find is the finding, and under
+# pipefail a grep that matches nothing would otherwise end the suite
+# here with nothing said.
+rm_line="$(grep -n '^ *if ! rm -f temp\.qcow2; then$' "${BUILD_ONE}" | head -1 | cut -d: -f1 || true)"
+dib_line="$(grep -n '/usr/local/bin/disk-image-create' "${BUILD_ONE}" | head -1 | cut -d: -f1 || true)"
+{
+    echo "the temp.qcow2 lines of build_one, numbered within the function:"
+    grep -n 'temp\.qcow2\|disk-image-create' "${BUILD_ONE}" || true
+} > "${WORK}/out"
+problem=""
+if [ -z "${rm_line}" ]; then
+    problem="build_one no longer removes temp.qcow2 under a guard this can find"
+elif [ -z "${dib_line}" ]; then
+    problem="could not find the disk-image-create call in build_one"
+elif [ "${rm_line}" -ge "${dib_line}" ]; then
+    problem="the removal is at line ${rm_line} of build_one and the build at ${dib_line}"
+fi
+result "build_one removes temp.qcow2 before disk-image-create" "${problem}"
+
+# The stretch from the removal to the build, with the function wrapper
+# the removal's "return 1" needs and a stub for the Loki shipper its
+# failure path calls. Extracted from the function above rather than
+# from build.sh, so a removal that moved out of this stretch is the
+# order case's finding and not a sed that ran away to the end of the
+# file.
+GUARD_CODE="${WORK}/guard.sh"
+{
+    echo 'push_log_to_loki() { :; }'
+    echo 'guarded_build() {'
+    if [ -n "${rm_line}" ] && [ -n "${dib_line}" ] && [ "${rm_line}" -lt "${dib_line}" ]; then
+        sed -n "${rm_line},${dib_line}p" "${BUILD_ONE}" \
+            | sed "s|/usr/local/bin/disk-image-create|${WORK}/bin/dib-guard|"
+    fi
+    echo '}'
+    printf 'output=%q; label=debian:13; build_args=""\n' "${WORK}/guard-build"
+    echo 'guarded_build unused trixie unused elements'
+} > "${GUARD_CODE}"
+
+cat > "${WORK}/bin/dib-guard" << 'EOF'
+#!/bin/bash
+# Whether a stale temp.qcow2 was still in the build directory when
+# disk-image-create started, which is the whole question: with the
+# file gone, a build that writes nothing fails the transcode rather
+# than publishing what the file holds.
+if [ -e temp.qcow2 ]; then
+    echo stale > "${DIB_GUARD_SAW}"
+else
+    echo gone > "${DIB_GUARD_SAW}"
+fi
+echo "Build completed successfully"
+EOF
+chmod +x "${WORK}/bin/dib-guard"
+
+run_guard() {
+    local rc=0
+    rm -f "${WORK}/dib-saw"
+    ( cd "${WORK}/tmp" && DIB_GUARD_SAW="${WORK}/dib-saw" \
+        bash -e "${GUARD_CODE}" ) > "${WORK}/out" 2>&1 || rc=$?
+    echo "${rc}"
+}
+
+# A temp.qcow2 an earlier image left behind, which is what a failure
+# between the build and the transcode, or a run killed part way,
+# leaves on the build host.
+reset
+echo "the image built before this one" > "${WORK}/tmp/temp.qcow2"
+rc=$(run_guard)
+problem=""
+if [ ! -e "${WORK}/dib-saw" ]; then
+    problem="disk-image-create was never called, so this tests nothing"
+elif [ "$(cat "${WORK}/dib-saw")" != gone ]; then
+    problem="disk-image-create found the stale temp.qcow2 still there"
+elif [ "${rc}" != 0 ]; then
+    problem="exit ${rc}, wanted 0"
+fi
+result "a stale temp.qcow2 is gone before disk-image-create runs" "${problem}"
+
+# And a removal that cannot succeed, which is the half a bare rm would
+# miss: a directory of that name is refused, and the build must stop
+# there rather than run on with the path still occupied.
+reset
+mkdir "${WORK}/tmp/temp.qcow2"
+rc=$(run_guard)
+problem=""
+if [ "${rc}" = 0 ]; then
+    problem="the build reported success although the removal failed"
+elif ! grep -q 'BUILD FAILED: could not remove a stale temp.qcow2' "${WORK}/out"; then
+    problem="no BUILD FAILED line naming the removal"
+elif [ -e "${WORK}/dib-saw" ]; then
+    problem="disk-image-create ran although the removal failed"
+fi
+result "a removal that fails stops the build before disk-image-create" "${problem}"
 
 # --- retention ------------------------------------------------------
 

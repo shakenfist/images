@@ -116,7 +116,21 @@ Work that has already landed sets `AUDIT_RANGE` explicitly:
   files whole (1, 2, 3's first command, 6, 7's `build.sh`, 8's
   first four commands, the first command of 9, 10 and 11, and 13)
   run once over the final tree, because they read the tip, not
-  the range. The diff greps, and wave 2, run once per merge, which
+  the range. A third kind sits between those two and belongs in
+  neither: checks 4, 14 and 17 are range-selected and
+  tip-evaluated. Each uses the range only to choose which files to
+  look at -- the shell files a landing touched, the touched files
+  long enough to measure, the documentation it touched -- and then
+  reads those files as they stand at the tip, for whether they
+  parse, how long they are and whether they were updated at all.
+  Run once per merge they re-read the same tip file once for every
+  landing that touched it and report the same answer each time,
+  which is a finding per landing about one file and the cost this
+  split exists to avoid. So they run once, over the union of the
+  paths the merges touched, and that union goes in the report: a
+  file is in scope because some landing touched it, and the
+  property read is the tree's, not that landing's.
+  The diff greps, and wave 2, run once per merge, which
   is where attribution matters: a hit has to be laid at the
   landing that introduced it. A spanning `<first>^1..<last>`
   range is not a substitute, because it also carries every
@@ -1592,21 +1606,50 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 #
 # The parse is scoped to image-build.yml, deliberately and not as
 # an oversight: that is the workflow which runs untrusted upstream
-# code as root. The other workflows are covered by the diff
-# grep below, which reports a permissions line added or moved
-# anywhere in .github/workflows/, and the gap that leaves is a
-# grant that landed in one of them before the audit range. Widening
-# the parse is a change of its own rather than a glob: today it
-# would report four jobs FORBIDDEN -- pr-retest.yml's two and
-# pr-re-review.yml's two, each inheriting a top-level issues:
-# write and running on a self-hosted label, all four of them
-# legitimately, because commenting on a pull request is what those
-# workflows are for -- and ci.yml's automated_reviewer, which has
-# no runs-on at all because it is a `uses:` call of a reusable
-# workflow and so reads as SELF-HOSTED. Doing it honestly needs a
-# runner category for a reusable-workflow call and a third
+# code as root. What that leaves out is written down here rather
+# than left to be inferred from the scope, because a check titled
+# for one file and read as covering a directory is the way a grant
+# elsewhere stays unexamined.
+#
+# issues: write is granted five times in this repository. Two are
+# at job level on a job this check or its reasoning already
+# covers: image-build.yml's report-build-failures, which is the
+# GRANTED line below, and image-freshness.yml's, which runs on
+# ubuntu-latest and would read the same way. One is ci.yml's
+# automated_reviewer, which has no runs-on at all because it is a
+# `uses:` call of a reusable workflow. The last two,
+# pr-re-review.yml and pr-retest.yml, grant it at workflow level,
+# so every job of theirs inherits it, and both run on self-hosted
+# labels -- and pr-retest.yml grants actions: write beside it,
+# which is the scope that starts a workflow run. On the shape this
+# check tests, those four jobs are exactly what it forbids.
+#
+# They are not findings, and the reason is a property of their
+# trigger rather than of their permissions: both run on
+# issue_comment, and GitHub runs an issue_comment workflow from
+# the default branch's own copy of the file, whatever branch the
+# comment is on. Fork-authored code cannot reach that token
+# through them. So the control on those two is in check 9's
+# territory -- a trigger added to either is what would break it --
+# and it is check 9 that reads every workflow whole.
+#
+# Widening this parse to match is a change of its own rather than a
+# glob: it would report those four jobs FORBIDDEN, all four
+# legitimately, and automated_reviewer as SELF-HOSTED on a
+# `uses:` call that has no runner at all. Doing that honestly
+# needs a runner category for a reusable-workflow call and a third
 # accepted-exception route on top of the two the exit condition
-# below deliberately limits itself to.
+# below deliberately limits itself to. So the parse stays on the
+# one file, the list above is what it does not read, and the diff
+# grep below reports a permissions line added or moved anywhere in
+# .github/workflows/. The gap that leaves is a grant that landed
+# in one of those files before the audit range, which is what the
+# list above closes by hand. That list is a hand-maintained
+# baseline of the kind this file argues against, so it is written
+# as names and reasons rather than as a count, and the one command
+# that re-derives it is
+# `git grep -n 'issues: write' -- .github/workflows/`: five hits,
+# or the list is out of date.
 #
 # Today it prints the job census, the top level's contents: read,
 # a line for each of the three jobs, and one GRANTED for
@@ -1757,10 +1800,21 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- '.github/workflows/*' | \
 # region out of the inventory while checks 4, 5, 14, 15 and 16 all
 # read it. Those two lines are part of the baseline, not a finding.
 #
-# So the first command prints six lines today: two comments, the
-# build.sh pair, and the sf-agent pair. A seventh line is the
-# finding. The comments both say this must not happen, which is
-# the answer.
+# So the first command prints seven lines today: two comments, the
+# build.sh pair, the sf-agent pair, and the entry in
+# tools/test-push-audit.sh's UNCOVERED array that records this check
+# as one the suite does not exercise. That last one is the suite
+# being matched by the check it documents: the reason it gives has to
+# name the command to be a reason at all. It is not shell that runs.
+# The array is bash, but its elements are check numbers and the
+# pattern sits in the comment beside one of them, so there is no
+# xtrace region and nothing for a credential to be traced through.
+# It is carried in the baseline rather than excluded from the grep,
+# because an exclusion keyed on that path would also hide a real
+# set -x added to that suite -- which plants defects and runs
+# commands extracted from this file, so it is a plausible place for
+# one. An eighth line is the finding. The comments both say this
+# must not happen, which is the answer.
 #
 # The scope is all of tools/, all of .github/workflows/ and all of
 # elements/, not the three files the credentials pass through.
@@ -2090,7 +2144,7 @@ git diff "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # to, which is the same constraint check 12 accepted.
 #
 # So, a baseline, the way check 8 records its nine sudo lines and
-# check 11 its six `set -x` lines. Over a range that adds this file
+# check 11 its seven `set -x` lines. Over a range that adds this file
 # -- which is the range its own first audit uses -- each grep
 # reports four lines of it, and no other file. The marker grep:
 # this check's heading, the sentence above about the operator's
@@ -2132,8 +2186,21 @@ git diff --name-only "${AUDIT_RANGE:-origin/develop...HEAD}" \
 # path, outdir, label, and the destination they are joined into.
 # The optional group lets a name be the first thing on the
 # changed line, which is where a function definition sits.
+#
+# temp.qcow2 is in the list because it is the name the build writes
+# before the transcode, and the one the published name is not.
+# build_one removes it before disk-image-create runs and checks that
+# the removal worked, because the cleanup after the transcode is
+# skipped by every failure between the two and by a run killed part
+# way: without that, a build that exits zero without writing its
+# output publishes the previous image under this one's name, which is
+# the one shape of defect here that cannot be recovered from. That
+# was #22. A change that moves, conditions or removes the cleanup is
+# this check's subject as much as the retention arithmetic is, and
+# the token was missing from a list that already carried every other
+# name on that path.
 git diff "${AUDIT_RANGE:-origin/develop...HEAD}" -- 'build.sh' | \
-    grep -nE '^[-+]([^-+].*)?(prune_published|publish_image|keepers|sorted|saw_latest|start=|--delete|latest\.qcow2|publish_target|/srv/sf-images/output)'
+    grep -nE '^[-+]([^-+].*)?(prune_published|publish_image|keepers|sorted|saw_latest|start=|--delete|temp\.qcow2|latest\.qcow2|publish_target|/srv/sf-images/output)'
 ```
 
 Exit condition: wave 1 passes when the root recorded in the setup
@@ -2168,7 +2235,7 @@ meant to be diffable by eye, and a check added to either belongs
 in the other: they exist because these are the checks whose
 silence cannot be told from a pass, which is as true of check 8's
 three inventories and its nine sudo lines, and of check 11's
-six-line `set -x` baseline, as of the six that were named here
+seven-line `set -x` baseline, as of the six that were named here
 before.
 
 The suite condition is two things because 262 moves. A total that

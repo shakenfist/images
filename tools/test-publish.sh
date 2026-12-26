@@ -52,12 +52,19 @@ CODE="${WORK}/code.sh"
     # covers that refusal; here the target is always set.
     echo 'do_not_push=0'
     sed -n '/^publish_target=/,/^# end of the publish target check$/p' "${BUILD}"
+    # The lists publish_image writes its record into, taken from
+    # build.sh rather than declared here so that renaming them there
+    # leaves the record empty, which the cases below read as a
+    # failure, instead of leaving the record unwatched.
+    sed -n '/^published_images=/,/^unannounced_images=/p' "${BUILD}"
     extract_function publish_image
     extract_function prune_published
     extract_function prune_published_in
 } > "${CODE}"
 
 if ! grep -q '^publish_target=' "${CODE}" \
+        || ! grep -q '^published_images=' "${CODE}" \
+        || ! grep -q '^unannounced_images=' "${CODE}" \
         || ! grep -q '^function publish_image () {$' "${CODE}" \
         || ! grep -q '^function prune_published () {$' "${CODE}" \
         || ! grep -q 'rsync --list-only' "${CODE}" \
@@ -130,13 +137,27 @@ reset() {
 # trailing slash, so the normalisation is exercised every time.
 run() {
     # $1 function, $2 output filename
+    #
+    # The call runs in a child shell, so what it recorded in
+    # published_images and unannounced_images is written out before
+    # that shell exits; recorded() reads it back.
     local rc=0
+    rm -f "${WORK}/record"
     SF_IMAGES_PUBLISH_TARGET="${SITE}" PATH="${WORK}/bin:${PATH}" \
         TMPDIR="${WORK}/tmp" REAL_RSYNC="${REAL_RSYNC}" \
         RSYNC_SHIM_LOG="${SHIM_LOG}" RSYNC_SHIM_WATCH="${LABEL_DIR}" \
-        bash -ec 'source "$1"; if "$2" "$3"; then exit 0; fi; exit 1' \
-        _ "${CODE}" "$1" "$2" > "${WORK}/out" 2>&1 || rc=$?
+        bash -ec 'source "$1"; rc=0; "$2" "$3" || rc=1
+                  printf "published:%s\nunannounced:%s\n" \
+                      "${published_images}" "${unannounced_images}" > "$4"
+                  exit "${rc}"' \
+        _ "${CODE}" "$1" "$2" "${WORK}/record" > "${WORK}/out" 2>&1 || rc=$?
     echo "${rc}"
+}
+
+# What the last run() recorded in one of the two lists, trimmed.
+recorded() {
+    # $1 published or unannounced
+    sed -n "s/^$1://p" "${WORK}/record" | sed 's/^ *//;s/ *$//'
 }
 
 result() {
@@ -194,6 +215,10 @@ elif [ "$(cat "${LABEL_DIR}/latest.qcow2")" != "image 20261025" ]; then
     problem="latest.qcow2 does not lead to the image"
 elif [ -e "${SITE}/rocky:9" ]; then
     problem="another label's output was published"
+elif [ "$(recorded published)" != "debian:13" ]; then
+    problem="published as '$(recorded published)', wanted 'debian:13'"
+elif [ -n "$(recorded unannounced)" ]; then
+    problem="recorded as unannounced: '$(recorded unannounced)'"
 fi
 result "one publish lands the image, its log and latest.qcow2" "${problem}"
 
@@ -230,6 +255,8 @@ elif [ -e "${LABEL_DIR}/latest.qcow2" ] || [ -L "${LABEL_DIR}/latest.qcow2" ]; t
     problem="latest.qcow2 was sent although the image was not"
 elif [ "$(grep -c '^CALL' "${SHIM_LOG}")" != 1 ]; then
     problem="rsync was called again after the image failed"
+elif [ -n "$(recorded published)$(recorded unannounced)" ]; then
+    problem="an image that never arrived was recorded as published"
 fi
 result "a failed image rsync sends no latest.qcow2" "${problem}"
 
@@ -256,6 +283,18 @@ elif [ "$(readlink "${LABEL_DIR}/latest.qcow2")" != "${OLD_IMAGE}" ]; then
     problem="latest.qcow2 no longer leads to ${OLD_IMAGE}"
 fi
 result "a failed latest.qcow2 rsync fails the publish and keeps the old latest" "${problem}"
+
+# The image is on the site under its dated name and nothing points at
+# it. That is not the same state as a build that published nothing,
+# and the run summary is the only durable record of which one
+# happened, so publish_image has to say so rather than only fail.
+problem=""
+if [ "$(recorded unannounced)" != "debian:13" ]; then
+    problem="unannounced as '$(recorded unannounced)', wanted 'debian:13'"
+elif [ -n "$(recorded published)" ]; then
+    problem="recorded as published: '$(recorded published)'"
+fi
+result "an image published without its latest.qcow2 is recorded as unannounced" "${problem}"
 
 # --- the publish target ---------------------------------------------
 
@@ -287,13 +326,16 @@ target_case u@host:/p u@host:/p/
 
 # --- the build's environment ----------------------------------------
 
-# disk-image-create runs without the publishing variables. What its
-# hooks print goes into the per-image log, which is published, so a
-# target that reached them could end up public. The build line is
-# extracted from build_one with the PIPESTATUS read after it, and run
-# with a disk-image-create that prints its environment and exits 7,
-# which has to come back as the build's status through env and tee.
-# It runs under env -i, so the log holds nothing from the caller.
+# disk-image-create runs without any of the secrets the workflow
+# preserves into build.sh. What its hooks print goes into the
+# per-image log, which is published, so a value that reached them
+# could end up public -- and nothing stops that happening by
+# accident: diskimage-builder merges its own stderr into stdout, and
+# the build line pipes stdout into tee. The build line is extracted
+# from build_one with the PIPESTATUS read after it, and run with a
+# disk-image-create that prints its environment and exits 7, which has
+# to come back as the build's status through env and tee. It runs
+# under env -i, so the log holds nothing from the caller.
 DIB_CODE="${WORK}/dib.sh"
 {
     # shellcheck disable=SC2016

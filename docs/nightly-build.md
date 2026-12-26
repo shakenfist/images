@@ -84,6 +84,19 @@ that run has built the image.
   {job="image-build-summary"} |= "Stopped:"
   ```
 
+  The summary names what the run published, per image. A `Published:`
+  line lists the images that reached the site with their `latest.qcow2`
+  updated; an `Unannounced:` line lists any image that arrived under
+  its dated name while the second rsync, the one that updates
+  `latest.qcow2`, did not. An unannounced image is on the site with
+  nothing pointing at it, so `latest.qcow2` still leads to the day
+  before and the image has to be re-published or the symlink fixed by
+  hand:
+
+  ```
+  {job="image-build-summary"} |= "Unannounced:"
+  ```
+
   A run that stops before its end still sends a summary. A stop while
   preparing the VM (apt, the diskimage-builder pull from upstream
   `master`, applying `diskimage-builder-patches/`) has a `Stopped:`

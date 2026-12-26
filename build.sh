@@ -204,6 +204,16 @@ LOKI_TENANT="${SF_IMAGES_LOKI_TENANT:-}"
 built_images=""
 failed_images=""
 
+# Which images reached the publish target, filled in by publish_image
+# because it is the only code that knows. Building and publishing are
+# not the same answer: a built image can fail to arrive, and one that
+# arrives in two rsyncs can arrive by the first and not the second,
+# leaving the image published under its dated name with latest.qcow2
+# still pointing at yesterday's. Nothing downstream can tell that from
+# a build that never published at all, so the summary says which.
+published_images=""
+unannounced_images=""
+
 function push_log_to_loki() {
     # Push build log to Loki for centralized monitoring
     # $1: log file path (may not exist; see below)
@@ -353,6 +363,12 @@ function finish_run() {
         fi
         if [ "${do_not_push}" != 0 ]; then
             printf '%-15s%s\n' 'Published:' 'nothing; --no-push was given'
+        elif [ -n "${published_images}" ]; then
+            printf '%-15s%s\n' 'Published:' "${published_images# }"
+        fi
+        if [ -n "${unannounced_images}" ]; then
+            printf '%-15s%s\n' 'Unannounced:' \
+                "${unannounced_images# } (published, but latest.qcow2 still points elsewhere)"
         fi
         if [ -n "${built_images}" ]; then
             printf '%-15s%s\n' 'Built:' "${built_images# }"
@@ -845,8 +861,10 @@ function publish_image () {
     fi
     if ! rsync -av "${outdir}/latest.qcow2" "${publish_target}${label}/"; then
         echo "BUILD FAILED: published ${label}, but could not update its latest.qcow2"
+        unannounced_images="${unannounced_images} ${label}"
         return 1
     fi
+    published_images="${published_images} ${label}"
     return 0
 }
 

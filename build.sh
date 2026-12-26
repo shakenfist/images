@@ -6,6 +6,21 @@
 # would carry on silently into the builds.
 set -o errexit
 
+# Why this file is this long, since it is well past the 800 lines at
+# which the repository's size rule asks for an answer. It should be
+# split and has not been. Three seams already exist, and the suites
+# cut along them to get at what they test: the run bookkeeping, from
+# LOKI_URL down to the exit trap; the publishing and retention
+# functions; and the per-image dispatch blocks at the bottom, which
+# are a table rather than logic and are most of the length.
+#
+# Splitting is its own change and belongs in nothing else. Every suite
+# reaches into this file by function name or by a line range, so a
+# function that moves takes its test with it, and this is the file
+# that publishes images: a build that publishes nothing is
+# recoverable, one that publishes the wrong thing is not. That is also
+# why the split has kept losing to whatever else was being done.
+
 # Obsolete image builds (not built by default, but still here just in case):
 #   centos:7 centos:8-stream
 #   debian:10

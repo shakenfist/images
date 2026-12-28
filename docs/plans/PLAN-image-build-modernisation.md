@@ -3862,7 +3862,7 @@ close-out found.
   three structural or census assertions, and 11 mutation kills. The suite
   has no case counter -- its unit is the assertion -- so #66's "49 cases,
   70 assertions" has no counterpart in the output and is not restated.
-  Every assertion named the check it exercised, and the eleven that assert
+  Every assertion named the check it exercised, and the eleven that asserted
   silence called `refute_signature`, so that criterion was met.
   Two criteria are left unticked because nothing evidences them: D4's
   four rules each
@@ -4019,8 +4019,8 @@ and takes the one mitigation available without operator input.
 `2026-10-24` this paragraph gave until 2026-12-25 was inherited from
 an earlier wrong date for #22 -- on the reasoning that #16's fixes had
 landed. They were another plan's phase-7 findings landing here, not
-work of this phase, and no work of this phase has begun, so it is
-`Not started`. A phase whose status says work is under way when none
+work of this phase, and no work of this phase had begun, so it was
+set back to `Not started`. A phase whose status says work is under way when none
 is, is the same class of defect as a `Merged` cell naming a pull
 request that landed something else.
 

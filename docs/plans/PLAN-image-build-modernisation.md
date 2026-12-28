@@ -3802,8 +3802,8 @@ items were about claims this phase's own commits made false.
   membership does not, a covered check moved to the exemption list, the
   hook case's guard pointed at this checkout, the shared census parser
   made unable to parse, and the hook glob made to match nothing. Ten
-  killed, none survived. `tools/run-tests.sh` now reports eleven suites
-  and 262 checks, up from 260 -- the two added assertions are the
+  killed, none survived. `tools/run-tests.sh` then reported eleven
+  suites and 262 checks, up from 260 -- the two added assertions are the
   precondition line and the coverage-boundary line -- and `PUSH-AUDIT.md`
   and this note are both moved with it.
 
@@ -3853,17 +3853,17 @@ close-out found.
   it moves. The two reverted lane commits in this phase's own range
   (ce41598, 356abf1, 7eb9df0, reverted by a0f47cb) are that question
   being asked and set aside.
-* **The final case count, and three criteria that are not met.** The
-  suite reported **72 assertions, 0 failed** as of Phase 7, and
-  `tools/run-tests.sh` reported eleven suites and 262 checks; Phase 8
-  took those to 83 assertions and 282 checks. By check, at the Phase 7
-  figures: 2 (8 assertions), 6 (2), 7 (18), 9 (8), 10 (18), element
-  hooks (4), three structural or census assertions, and 11 mutation
-  kills. The suite has no case counter -- its unit is the assertion --
-  so #66's "49 cases, 70
-  assertions" has no counterpart in the output and is not restated.
-  Every assertion names the check it exercises, and the eleven that
-  assert silence call `refute_signature`, so that criterion is now met.
+* **The final case count, and three criteria that are not met.** At the
+  close of Phase 7 the suite reported **72 assertions, 0 failed**, and
+  `tools/run-tests.sh` reported eleven suites and 262 checks; Phase 8 later
+  took those to 83 assertions and 282 checks (step 8h in
+  `PLAN-image-build-modernisation-phase-08-push-audit.md`). The 72 were, by
+  check: 2 (8 assertions), 6 (2), 7 (18), 9 (8), 10 (18), element hooks (4),
+  three structural or census assertions, and 11 mutation kills. The suite
+  has no case counter -- its unit is the assertion -- so #66's "49 cases,
+  70 assertions" has no counterpart in the output and is not restated.
+  Every assertion named the check it exercised, and the eleven that assert
+  silence called `refute_signature`, so that criterion was met.
   Two criteria are left unticked because nothing evidences them: D4's
   four rules each
   demonstrated by reverting it, and the list of every wave-1 command 7c

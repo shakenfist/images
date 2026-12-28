@@ -3854,11 +3854,13 @@ close-out found.
   (ce41598, 356abf1, 7eb9df0, reverted by a0f47cb) are that question
   being asked and set aside.
 * **The final case count, and three criteria that are not met.** The
-  suite reports **72 assertions, 0 failed**, and `tools/run-tests.sh`
-  reports eleven suites and 262 checks. By check: 2 (8 assertions), 6
-  (2), 7 (18), 9 (8), 10 (18), element hooks (4), three structural or
-  census assertions, and 11 mutation kills. The suite has no case
-  counter -- its unit is the assertion -- so #66's "49 cases, 70
+  suite reported **72 assertions, 0 failed** as of Phase 7, and
+  `tools/run-tests.sh` reported eleven suites and 262 checks; Phase 8
+  took those to 83 assertions and 282 checks. By check, at the Phase 7
+  figures: 2 (8 assertions), 6 (2), 7 (18), 9 (8), 10 (18), element
+  hooks (4), three structural or census assertions, and 11 mutation
+  kills. The suite has no case counter -- its unit is the assertion --
+  so #66's "49 cases, 70
   assertions" has no counterpart in the output and is not restated.
   Every assertion names the check it exercises, and the eleven that
   assert silence call `refute_signature`, so that criterion is now met.
@@ -3874,7 +3876,7 @@ close-out found.
 
 ### Phase 8. Push audit
 
-Status: In progress
+Status: Complete
 Plan: [PLAN-image-build-modernisation-phase-08-push-audit.md](PLAN-image-build-modernisation-phase-08-push-audit.md)
 
 **Executed 2026-12-25.** The audit ran by the split

@@ -679,7 +679,8 @@ make_site "${NINE[@]}"
 rc=$(RSYNC_SHIM_FAIL_CALL=2 run prune_published "${OUTPUT_DIR}/${IMAGE}")
 problem=""
 want="README $(names "${NINE[@]}")latest.qcow2 "
-if ! grep '^CALL' "${SHIM_LOG}" | sed -n 2p | grep -q -- '--delete'; then
+second_call="$(grep '^CALL' "${SHIM_LOG}" | sed -n 2p || true)"
+if ! grep -q -- '--delete' <<<"${second_call}"; then
     problem="the second rsync was not the --delete, so this tests nothing"
 elif [ "${rc}" = 0 ]; then
     problem="the sweep reported success"

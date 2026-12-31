@@ -484,8 +484,8 @@ plant_script() {
 # exists to rule out.
 assert_in_range() {
     # $1 fixture directory, $2 range, $3 path that must be in it
-    local dir="$1" range="$2" path="$3"
-    fixture_git "${dir}" diff --name-only "${range}" | grep -qxF -- "${path}" || \
+    local dir="$1" range="$2" path="$3" changed
+    { changed="$(fixture_git "${dir}" diff --name-only "${range}")" && grep -qxF -- "${path}" <<<"${changed}"; } || \
         die "${path} is not in the fixture range ${range}; the case would prove nothing."
 }
 

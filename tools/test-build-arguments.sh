@@ -154,7 +154,7 @@ else
     fi
 fi
 
-if "${BUILD}" --list-images | grep -q 'debian:13'; then
+if list="$("${BUILD}" --list-images)" && grep -q 'debian:13' <<<"${list}"; then
     echo "PASS: the default list is printed"
     passed=$((passed + 1))
 else

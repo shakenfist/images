@@ -485,7 +485,10 @@ plant_script() {
 assert_in_range() {
     # $1 fixture directory, $2 range, $3 path that must be in it
     local dir="$1" range="$2" path="$3" changed
-    { changed="$(fixture_git "${dir}" diff --name-only "${range}")" && grep -qxF -- "${path}" <<<"${changed}"; } || \
+    # Capture, then grep a herestring: `git ... | grep -q` can leave git
+    # dead of SIGPIPE, which pipefail turns into a false failure.
+    changed="$(fixture_git "${dir}" diff --name-only "${range}")" || changed=""
+    grep -qxF -- "${path}" <<<"${changed}" || \
         die "${path} is not in the fixture range ${range}; the case would prove nothing."
 }
 

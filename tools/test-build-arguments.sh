@@ -154,11 +154,17 @@ else
     fi
 fi
 
-if list="$("${BUILD}" --list-images)" && grep -q 'debian:13' <<<"${list}"; then
+# Capture, then grep a herestring: `build.sh | grep -q` can leave build.sh
+# dead of SIGPIPE, which pipefail turns into a false failure. This also
+# requires build.sh itself to exit 0.
+list_rc=0
+list="$("${BUILD}" --list-images)" || list_rc=$?
+if [ "${list_rc}" -eq 0 ] && grep -q 'debian:13' <<<"${list}"; then
     echo "PASS: the default list is printed"
     passed=$((passed + 1))
 else
-    echo "FAIL: the default list is printed"
+    echo "FAIL: the default list is printed (exit ${list_rc})"
+    printf '%s\n' "${list}" | sed 's/^/    /' | head -20
     failed=$((failed + 1))
 fi
 

@@ -679,7 +679,13 @@ make_site "${NINE[@]}"
 rc=$(RSYNC_SHIM_FAIL_CALL=2 run prune_published "${OUTPUT_DIR}/${IMAGE}")
 problem=""
 want="README $(names "${NINE[@]}")latest.qcow2 "
-if ! grep '^CALL' "${SHIM_LOG}" | sed -n 2p | grep -q -- '--delete'; then
+# Capture, then grep a herestring: under pipefail `grep -q` exits on its
+# first match, which can leave the producer dead of SIGPIPE and the
+# pipeline reporting 141, a false result. The first grep tolerates only
+# "no match" (exit 1, fewer than two CALL lines), which the check below
+# reports properly; an unreadable log (exit 2) still aborts the suite.
+second_call="$({ grep '^CALL' "${SHIM_LOG}" || [ $? = 1 ]; } | sed -n 2p)"
+if ! grep -q -- '--delete' <<<"${second_call}"; then
     problem="the second rsync was not the --delete, so this tests nothing"
 elif [ "${rc}" = 0 ]; then
     problem="the sweep reported success"
